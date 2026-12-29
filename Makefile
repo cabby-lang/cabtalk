@@ -10,7 +10,7 @@
 #   make install    into $(PREFIX)/bin, with a .desktop file
 #   make uninstall  takes them out again
 #
-# Needs Cabby 1.129.0 or newer (speech on a phone). To hear and speak: espeak-ng (its Latin
+# Needs Cabby 1.130.0 or newer (whisper.cpp quicker). To hear and speak: espeak-ng (its Latin
 # voice), and whisper.cpp with a model that knows Latin (Cabby's speech
 # library says how).
 
