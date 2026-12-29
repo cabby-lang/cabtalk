@@ -43,6 +43,7 @@ const double TOP = 16.0
 const double SIDE = 16.0
 const double BAR_H = 64.0          // the box to type in, at the foot
 const int MOST_TURNS = 30          // the conversation sent each time: its last so many lines
+const str SAID = "🎤 …"             // your line, said aloud, till what was heard comes
 
 // a word of what the companion said: as written, its dictionary form,
 // meaning and form
@@ -108,6 +109,7 @@ object hearer : threads.worker {
 		}
 		speech.listener L
 		L.set_language "la"
+		L.set_quick true
 		Heard = L.hear(Path).trim
 	}
 }
@@ -152,6 +154,10 @@ object cabtalk : gui.window {
 	str Level = "a beginner"
 	bool English = true
 	bool Playground            // just the Latin, quick, no help (the classroom: all of it)
+	str QuickModel = "gemini-3.5-flash-lite"   // the playground's: a light model, thinking least
+	bool SendSaid = true       // what you say, sent as soon as you stop
+	bool GeminiHears = true    // heard by Gemini with its answer (else Whisper, here)
+	str Saying                 // (a recording being heard with the answer: its file)
 	bool Macrons = true
 	bool Aloud = true
 	long Rate = 150
@@ -217,6 +223,9 @@ object cabtalk : gui.window {
 		Level = settings.get "cabtalk", "level", "a beginner"
 		English = settings.get("cabtalk", "english", "yes") == "yes"
 		Playground = settings.get("cabtalk", "mode", "classroom") == "playground"
+		QuickModel = settings.get "cabtalk", "playground_model", "gemini-3.5-flash-lite"
+		SendSaid = settings.get("cabtalk", "send_said", "yes") == "yes"
+		GeminiHears = settings.get("cabtalk", "hearing", "gemini") == "gemini"
 		Macrons = settings.get("cabtalk", "long_marks", "yes") == "yes"
 		Aloud = settings.get("cabtalk", "aloud", "yes") == "yes"
 		str R = settings.get "cabtalk", "rate", "150"
@@ -323,16 +332,27 @@ object cabtalk : gui.window {
 		Brain.LogPath = folder  + "/gemini.log"
 		Brain.Instructions = Playground ? brain_playground(Name, Level) : brain_instructions(Name, Level)
 		Brain.Playground = Playground
+		// (the playground: a light model, thinking least, the last few lines)
+		Brain.Model = Playground && Backend == "gemini" ? QuickModel.copy : Model.copy
+		Brain.ThinkingLevel = Playground ? "MINIMAL" : "LOW"
+		Brain.AudioPath = Saying.copy
 		json Turns = json.list
-		long From = Lines.length > MOST_TURNS ? Lines.length - MOST_TURNS : 0
+		// (the playground: the last few lines, and fewer words: less to read)
+		long Most = Playground ? 12 : (long)MOST_TURNS
+		long From = Lines.length > Most ? Lines.length - Most : 0
 		for long I = From; I < Lines.length; I++ {
 			json T = json.lookup
 			T["role"] = Lines[I].Mine ? "user" : "model"
-			T["text"] = Lines[I].Latin.copy
+			// (your line said aloud: the recording's, not its stand-in's)
+			bool Said = I == Lines.length - 1 && Saying.length > 0
+			T["text"] = Said ? "" : Lines[I].Latin.copy
 			Turns.add T
 		}
 		// (what's known, with the last of yours; or, beginning, a word to start)
-		str Knowing = brain_knowing Known.well_known(60), Known.to_bring_back(8)
+		str Knowing = Playground ? brain_knowing(Known.well_known(25), Known.to_bring_back(0)) : brain_knowing(Known.well_known(60), Known.to_bring_back(8))
+		if Saying.length > 0 {
+			Knowing += brain_heard_note 
+		}
 		if Turns.length == 0 || !Lines[Lines.length - 1].Mine {
 			json T = json.lookup
 			T["role"] = "user"
@@ -385,6 +405,12 @@ object cabtalk : gui.window {
 		// (yours: put right, and the words you used well)
 		if Lines.length > 0 && Lines[Lines.length - 1].Mine {
 			long Me = Lines.length - 1
+			// (said aloud: what was heard, in place of its stand-in)
+			str Heard = A["heard"].str_or("").trim
+			if Heard.length > 0 && Lines[Me].Latin == SAID {
+				Lines[Me].Latin = Heard.copy
+				tell "heard: " + Heard
+			}
 			Lines[Me].Correction = A["correction"].str_or("").trim
 			Lines[Me].Note = A["note"].str_or("").trim
 			if Lines[Me].Correction.lower == Lines[Me].Latin.lower {
@@ -462,8 +488,23 @@ object cabtalk : gui.window {
 		Take.trim_silence
 		str Path = folder  + "/said.wav"
 		Take.save Path
+		// (Gemini answering, hearing it, and sending at once: one asking,
+		// the recording with it, what was heard written in your line)
+		if SendSaid && GeminiHears && Backend == "gemini" && gemini_key .length > 0 && !Thinking {
+			line_said L
+			L.Mine = true
+			L.Latin = SAID.copy
+			Lines.add L
+			Scroll = 0.0
+			Saying = Path.copy
+			tell "said: sent with its recording"
+			ask_brain
+			Saying = ""
+			C.redraw
+			return
+		}
 		Ears.Path = Path.copy
-		Ears.ByGemini = !speech.can_hear
+		Ears.ByGemini = !speech.can_hear || (GeminiHears && Backend == "gemini" && gemini_key .length > 0)
 		Ears.Key = gemini_key 
 		Ears.Model = Model.copy
 		Hearing = true
@@ -482,6 +523,10 @@ object cabtalk : gui.window {
 			str Was = Writing.Text.trim
 			Writing.set Was.length > 0 ? Was + " " + Ears.Heard : Ears.Heard.copy
 			set_typing true
+			// (sent as soon as it's heard)
+			if SendSaid {
+				send
+			}
 		}
 		C.redraw
 	}
@@ -947,6 +992,19 @@ object cabtalk : gui.window {
 		Words.add "Model"
 		Values.add Model.copy
 		Whats.add "model"
+		if Backend == "gemini" {
+			Words.add "Playground's model"
+			Values.add QuickModel.copy
+			Whats.add "quick model"
+		}
+		Words.add "Send what you say at once"
+		Values.add SendSaid ? "Yes" : "No"
+		Whats.add "send said"
+		if speech.can_hear && Backend == "gemini" {
+			Words.add "Hearing you"
+			Values.add GeminiHears ? "Gemini (quickest)" : "Whisper, here"
+			Whats.add "hearing"
+		}
 		Words.add "Your level"
 		Values.add Level == "a beginner" ? "Beginning" : (Level == "an intermediate learner" ? "Getting there" : "Fluent")
 		Whats.add "level"
@@ -1023,10 +1081,16 @@ object cabtalk : gui.window {
 			Model = Backend == "gemini" ? "gemini-3.8-flash" : "llama3.2"
 			keep_setting "answering", Backend.copy
 			keep_setting "model", Model.copy
-		} else if What == "key" || What == "address" || What == "model" || What == "name" {
+		} else if What == "send said" {
+			SendSaid = !SendSaid
+			keep_setting "send_said", SendSaid ? "yes" : "no"
+		} else if What == "hearing" {
+			GeminiHears = !GeminiHears
+			keep_setting "hearing", GeminiHears ? "gemini" : "whisper"
+		} else if What == "key" || What == "address" || What == "model" || What == "name" || What == "quick model" {
 			Editing = What.copy
 			Field.Secret = What == "key"
-			Field.set What == "key" ? "" : (What == "address" ? Address.copy : (What == "model" ? Model.copy : Name.copy))
+			Field.set What == "key" ? "" : (What == "address" ? Address.copy : (What == "model" ? Model.copy : (What == "quick model" ? QuickModel.copy : Name.copy)))
 			Field.choose_all
 			set_typing true
 		} else if What == "level" {
@@ -1078,6 +1142,9 @@ object cabtalk : gui.window {
 		} else if Editing == "model" && V.length > 0 {
 			Model = V.copy
 			keep_setting "model", Model.copy
+		} else if Editing == "quick model" && V.length > 0 {
+			QuickModel = V.copy
+			keep_setting "playground_model", QuickModel.copy
 		} else if Editing == "name" && V.length > 0 {
 			Name = V.copy
 			keep_setting "name", Name.copy

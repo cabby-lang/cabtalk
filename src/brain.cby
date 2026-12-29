@@ -30,6 +30,11 @@ str brain_playground const str &Name, const str &Level {
 	return S
 }
 
+// (said with a recording: what to do with it)
+str brain_heard_note {
+	return "[The learner said their message aloud: it's the recording. Write exactly what they said, in Latin with macrons, as \"heard\", then answer it as usual.]\n"
+}
+
 str brain_instructions const str &Name, const str &Level {
 	str S = "You are " + Name + ", a warm, curious companion who chats with the learner only in Latin: an everyday conversation, as between friends, in classical Latin. "
 	S += "Write Latin with macrons on every long vowel (ā ē ī ō ū ȳ), because it is spoken aloud in restored classical pronunciation. Use v for consonantal u and i for consonantal i. "
@@ -78,6 +83,8 @@ object thinker : threads.worker {
 	str Address = "http://localhost:11434"   // Ollama's
 	str Instructions
 	json Turns                   // the conversation so far: {"role": "user" or "model", "text": ...}
+	str AudioPath                // (your last line, said aloud: a recording, heard with the reply)
+	str ThinkingLevel = "LOW"    // how long it thinks: "MINIMAL" (Flash-Lite) to "HIGH"
 	long Turn                    // (the pretend one's: which reply)
 	// what it works out
 	bool Ok
@@ -153,10 +160,22 @@ object thinker : threads.worker {
 		Sys["parts"] = SysParts
 		Body["systemInstruction"] = Sys
 		json Contents = json.list
-		for T in Turns {
+		long Last = Turns.length - 1
+		for i in Turns.length {
+			json T = Turns[i]
 			json C = json.lookup
 			C["role"] = T["role"].str
 			json Parts = json.list
+			// (your last line, said: the recording itself, heard and
+			// answered at once, one asking rather than two)
+			if (long)i == Last && AudioPath.length > 0 && files.exists(AudioPath) {
+				json Audio = json.lookup
+				json Inline = json.lookup
+				Inline["mimeType"] = "audio/wav"
+				Inline["data"] = files.read_bytes(AudioPath).base64
+				Audio["inlineData"] = Inline
+				Parts.add Audio
+			}
 			json P = json.lookup
 			P["text"] = T["text"].str
 			Parts.add P
@@ -166,7 +185,15 @@ object thinker : threads.worker {
 		Body["contents"] = Contents
 		json Config = json.lookup
 		Config["responseMimeType"] = "application/json"
-		Config["responseSchema"] = Playground ? brain_playground_schema  : brain_schema 
+		json Form = Playground ? brain_playground_schema  : brain_schema 
+		// (heard: what you said, written, given back too)
+		if AudioPath.length > 0 {
+			json Heard = json.lookup
+			Heard["type"] = "STRING"
+			Form["properties"]["heard"] = Heard
+			Form["required"].add "heard"
+		}
+		Config["responseSchema"] = Form
 		Config["temperature"] = 0.8
 		// (a reply's a few lines: a limit, so a model that runs on can't
 		// take minutes to give one)
@@ -174,7 +201,7 @@ object thinker : threads.worker {
 		// (thinking a little, not long: a chat's line wants no deep thought,
 		// and the free tier's thinking is slow)
 		json Thinking = json.lookup
-		Thinking["thinkingLevel"] = "LOW"
+		Thinking["thinkingLevel"] = ThinkingLevel.copy
 		Config["thinkingConfig"] = Thinking
 		Body["generationConfig"] = Config
 		// ($CABTALK_GEMINI: another address for it, a pretend one's, for the tests)

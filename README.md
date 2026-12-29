@@ -34,9 +34,13 @@ By Thomas Paul Whalan.
   it, whoever's answering; the companion's told which you know and which
   to bring back. The conversation's kept too, so it carries on next time.
 - **Your voice.** Tap the microphone, say your line in Latin, and tap it
-  again: what you said goes in the box to send (or put right first). It's
-  heard by whisper.cpp, if the computer has it with a model that knows
-  Latin (`small` or bigger), or else by Gemini (as on a phone).
+  again: it's sent at once (⋯, **Send what you say at once**, to put it
+  in the box instead). With Gemini answering, the recording goes with the
+  conversation and Gemini hears it and answers in the same asking, the
+  quickest way; what it heard is written in your line. Or whisper.cpp
+  hears it on the computer (⋯, **Hearing you**), quickly (its first guess
+  at each word, every core), with a model that knows Latin: `base` is
+  quick, `small` more careful.
 
 ## On a phone
 
@@ -51,9 +55,10 @@ is heard by Gemini, with your key.
 
 The switch at the top: **Classroom** is the Latin with all its help (its
 English, each word's meaning and form, your Latin put right, what you
-know kept); **Playground** is just the Latin, quicker to come (Gemini has
-far less to write), with no help, for when you want to talk and keep
-going. Either way it's said aloud with its elisions.
+know kept); **Playground** is just the Latin, quicker to come: Gemini has
+far less to write, it's asked of a light model (Flash-Lite, ⋯
+**Playground's model**) thinking least, with only the last few lines,
+with no help, for when you want to talk and keep going. Either way it's said aloud with its elisions.
 
 ## Who answers
 
@@ -75,7 +80,7 @@ so what you know stays here and carries over if you swap.
 
 ## Building
 
-Needs Cabby 1.129.0 or newer. To hear its lines: espeak-ng (`espeak-ng`
+Needs Cabby 1.130.0 or newer. To hear its lines: espeak-ng (`espeak-ng`
 on Debian and Arch). To speak to it: whisper.cpp, with a model (Cabby's
 speech library says how).
 

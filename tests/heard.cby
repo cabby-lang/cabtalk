@@ -1,0 +1,35 @@
+// heard's own test: a line said aloud, sent to Gemini (a pretend one,
+// $CABTALK_GEMINI) with the conversation, as one asking: the recording
+// with it, and what was heard given back with the answer
+use local ../src/brain
+use files
+use bytes
+
+int main int Argc, str Argv[] {
+	// (a recording: a second of silence, as WAV)
+	files.write_bytes Argv[1], bytes.from_base64("UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=")
+	thinker T
+	T.Backend = "gemini"
+	T.Key = "secret-key-123"
+	T.Model = "gemini-3.5-flash-lite"
+	T.ThinkingLevel = "MINIMAL"
+	T.Playground = true
+	T.Instructions = brain_playground("Lūcia", "a beginner")
+	T.AudioPath = Argv[1].copy
+	json Turns = json.list
+	json One = json.lookup
+	One["role"] = "user"
+	One["text"] = brain_heard_note()
+	Turns.add One
+	T.Turns = Turns
+	T.start
+	T.wait
+	if !T.Ok {
+		println "problem:", T.Problem
+		return 1
+	}
+	json A = json.read T.Answer
+	println "heard:", A["heard"].str_or("")
+	println "said:", A["latin"].str_or("")
+	return 0
+}

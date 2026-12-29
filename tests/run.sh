@@ -54,7 +54,7 @@ said "lines 3, known 2, answering pretend" || fail "the conversation kept for ne
 said "word amīce: amīcus, friend" || fail "a word tapped: its card ($(grep -E "tap|word" "$WORK/out"))"
 ok "kept for next time; a word tapped, its meaning"
 
-run "press 1 481 42; wait 50; $(shot settings) press 1 300 303; wait 50; key escape; wait 50; $(shot no-english)"
+run "press 1 481 42; wait 50; $(shot settings) press 1 300 353; wait 50; key escape; wait 50; $(shot no-english)"
 grep -q "english = no\|english no" "$XDG_CONFIG_HOME/cabtalk/settings" 2>/dev/null || fail "the English hidden, kept ($(grep -E 'tap|setting' "$WORK/out"))"
 ok "the settings: the English hidden"
 unset CABTALK_PRETEND
@@ -72,7 +72,7 @@ if command -v python3 >/dev/null; then
 	grep -qx "path /v1beta/models/gemini-3.8-flash:generateContent" "$WORK/gemini.log" || fail "Gemini: its address ($(head -3 "$WORK/gemini.log"))"
 	grep -qx "key secret-key-123" "$WORK/gemini.log" || fail "Gemini: the key, in x-goog-api-key"
 	grep -qx "json application/json" "$WORK/gemini.log" || fail "Gemini: asked for JSON"
-	grep -qx "thinking LOW" "$WORK/gemini.log" || fail "Gemini: told to think only a little"
+	grep -qx "thinking LOW" "$WORK/gemini.log" || fail "Gemini: told to think only a little ($(grep thinking "$WORK/gemini.log"))"
 	grep -qx "schema OBJECT" "$WORK/gemini.log" || fail "Gemini: given the answer's form"
 	grep -qx "most 4096" "$WORK/gemini.log" || fail "Gemini: a limit on the answer"
 	grep -q "^status 200 after " "$HOME/.local/share/cabtalk/gemini.log" || fail "Gemini: each try written down ($(cat "$HOME/.local/share/cabtalk/gemini.log" 2>/dev/null))"
@@ -86,7 +86,16 @@ if command -v python3 >/dev/null; then
 	said "mode playground" || fail "the playground, chosen ($(grep tap "$WORK/out"))"
 	grep -qx "most 512" "$WORK/gemini.log" || fail "the playground: a short limit ($(grep most "$WORK/gemini.log"))"
 	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "the playground: its instructions"
+	grep -q "^path /v1beta/models/gemini-3.5-flash-lite:generateContent$" "$WORK/gemini.log" || fail "the playground: its light model ($(grep path "$WORK/gemini.log"))"
+	grep -qx "thinking level MINIMAL" "$WORK/gemini.log" || fail "the playground: thinking least"
 	ok "the playground: just the Latin, asked for quickly"
+	# a line said aloud: its recording sent with the conversation, heard and
+	# answered in one asking
+	: >"$WORK/gemini.log"
+	OUT=$(CABTALK_GEMINI="http://127.0.0.1:$PORT" cabby "$HERE/heard.cby" "$WORK/said.wav" 2>&1)
+	echo "$OUT" | grep -qx "heard: Rōmae habitō." || fail "said aloud: what was heard, given back ($OUT)"
+	grep -qx "audio yes" "$WORK/gemini.log" || fail "said aloud: the recording sent with it"
+	ok "a line said aloud: heard and answered in one asking"
 	kill $GEMINI
 else
 	echo "skip a pretend Gemini (no python3)"

@@ -24,9 +24,15 @@ class Gemini(BaseHTTPRequestHandler):
             f.write("most " + str(body["generationConfig"].get("maxOutputTokens", "none")) + "\n")
             f.write("thinking " + body["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel", "none") + "\n")
             f.write("instructions " + body["systemInstruction"]["parts"][0]["text"][:40] + "\n")
+            last = body["contents"][-1]["parts"]
+            f.write("audio " + ("yes" if any("inlineData" in p for p in last) else "no") + "\n")
+            f.write("thinking level " + body["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel", "none") + "\n")
             for c in body["contents"]:
-                f.write("turn " + c["role"] + ": " + c["parts"][0]["text"].replace("\n", " ") + "\n")
-        out = {"candidates": [{"content": {"role": "model", "parts": [{"text": json.dumps(REPLY, ensure_ascii=False)}]}}]}
+                f.write("turn " + c["role"] + ": " + c["parts"][-1]["text"].replace("\n", " ") + "\n")
+        reply = dict(REPLY)
+        if "heard" in body["generationConfig"].get("responseSchema", {}).get("properties", {}):
+            reply["heard"] = "Rōmae habitō."
+        out = {"candidates": [{"content": {"role": "model", "parts": [{"text": json.dumps(reply, ensure_ascii=False)}]}}]}
         data = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
