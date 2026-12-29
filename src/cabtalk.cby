@@ -32,6 +32,8 @@ use speech
 use shell
 use time
 use threads
+use sound
+use desktop
 use local looks
 use local elision
 use local known
@@ -85,14 +87,28 @@ object sayer : threads.worker {
 	}
 }
 
-// the microphone: what's said into it, heard (Whisper, in Latin)
+// what was said into the microphone (a recording), heard as Latin: by
+// Whisper, on a computer that has it, or by Gemini (on a phone, or a
+// computer without it)
 object hearer : threads.worker {
-	long Seconds = 8
+	str Path
+	bool ByGemini
+	str Key
+	str Model
 	str Heard
+	str Problem
 	void work {
+		Heard = ""
+		Problem = ""
+		if ByGemini {
+			str Why = ""
+			Heard = brain_hear_gemini Key, Model, Path, Why
+			Problem = Why.copy
+			return
+		}
 		speech.listener L
 		L.set_language "la"
-		Heard = L.hear_for(time.seconds((double)Seconds)).trim
+		Heard = L.hear(Path).trim
 	}
 }
 
@@ -115,7 +131,10 @@ object cabtalk : gui.window {
 	sayer Voice
 	hearer Ears
 	bool Thinking
-	bool Listening
+	bool Listening             // recording what you say (tapped again: heard)
+	bool Hearing               // (what was said, being heard)
+	sound.recording Take
+	bool Voiced                // there's a Latin voice here
 	str Problem                // what went wrong last, shown above the box
 
 	// a word tapped: its card
@@ -158,6 +177,7 @@ object cabtalk : gui.window {
 		every time.milliseconds(300), tick
 		Ears.on_done heard
 		Writing.Size = 17.0
+		Voiced = speech.can_speak_language "la"
 		Field.Size = 15.0
 		Known.open folder 
 		load_talk
@@ -402,7 +422,7 @@ object cabtalk : gui.window {
 
 	// a line said aloud: its Latin, elided as it's spoken
 	void say_line int I {
-		if I < 0 || I >= (int)Lines.length || !speech.can_speak || !Voice.is_done {
+		if I < 0 || I >= (int)Lines.length || !Voiced || !Voice.is_done {
 			return
 		}
 		Voice.Text = elision.spoken Lines[I].Latin
@@ -411,17 +431,45 @@ object cabtalk : gui.window {
 		Voice.start
 	}
 
+	// whether what's said can be heard: Whisper here, or Gemini with its key
+	bool can_hear {
+		return speech.can_hear || (Backend == "gemini" && gemini_key .length > 0)
+	}
+
+	// the microphone: tapped, recording what you say; tapped again, heard
 	void listen {
-		if Listening || !speech.can_hear {
+		if Hearing {
 			return
 		}
-		Listening = true
+		if !Listening {
+			sound.set_recording_bits 16
+			Take = sound.record
+			Listening = true
+			tell "listening"
+			C.redraw
+			return
+		}
+		Listening = false
+		Take.stop
+		Take.trim_silence
+		str Path = folder  + "/said.wav"
+		Take.save Path
+		Ears.Path = Path.copy
+		Ears.ByGemini = !speech.can_hear
+		Ears.Key = gemini_key 
+		Ears.Model = Model.copy
+		Hearing = true
+		tell "hearing" + (Ears.ByGemini ? " (Gemini)" : " (Whisper)")
 		Ears.start
 		C.redraw
 	}
 
 	void heard {
-		Listening = false
+		Hearing = false
+		if Ears.Problem.length > 0 {
+			Problem = Ears.Problem.copy
+		}
+		tell "heard: " + Ears.Heard
 		if Ears.Heard.length > 0 {
 			str Was = Writing.Text.trim
 			Writing.set Was.length > 0 ? Was + " " + Ears.Heard : Ears.Heard.copy
@@ -460,6 +508,11 @@ object cabtalk : gui.window {
 			I--
 		}
 		return -1
+	}
+
+	// a height, a phone's bigger (as its words are)
+	double px double V const {
+		return Phone ? V * 1.2 : V
 	}
 
 	// what's shown of Latin: with its long marks, or without
@@ -588,40 +641,40 @@ object cabtalk : gui.window {
 	}
 
 	double line_height long I, double BubbleW {
-		double Room = BubbleW - 28.0
-		double H = 20.0
+		double Room = BubbleW - px(28.0)
+		double H = px 20.0
 		if Lines[I].Mine {
 			C.set_font font("Sans", 17.0)
-			H += (double)wrapped(shown(Lines[I].Latin), Room).length * 26.0
+			H += (double)wrapped(shown(Lines[I].Latin), Room).length * px(26.0)
 			if Lines[I].Correction.length > 0 {
 				C.set_font font("Sans", 15.0)
-				H += 10.0 + (double)wrapped("✓ " + shown(Lines[I].Correction), Room).length * 22.0
+				H += 10.0 + (double)wrapped("✓ " + shown(Lines[I].Correction), Room).length * px(22.0)
 				C.set_font font("Sans", 13.0)
-				H += (double)wrapped(Lines[I].Note.copy, Room).length * 19.0
+				H += (double)wrapped(Lines[I].Note.copy, Room).length * px(19.0)
 			}
 			return H
 		}
-		H += (double)latin_rows(Lines[I].Latin.copy, Room) * 28.0
+		H += (double)latin_rows(Lines[I].Latin.copy, Room) * px(28.0)
 		if English || Lines[I].Shown {
 			C.set_font font("Sans", 14.0)
-			H += 6.0 + (double)wrapped(Lines[I].English.copy, Room).length * 20.0
+			H += 6.0 + (double)wrapped(Lines[I].English.copy, Room).length * px(20.0)
 		}
 		return H + 30.0   // (the speaker, and "English")
 	}
 
 	void draw_line long I, double X, double Y, double BubbleW {
-		double Room = BubbleW - 28.0
+		double Room = BubbleW - px(28.0)
 		double H = line_height I, BubbleW
 		bool Mine = Lines[I].Mine
 		C.set_color Mine ? P.Accent.copy : P.Card.copy
-		C.fill_round_rectangle X, Y, BubbleW, H, 20.0
+		C.fill_round_rectangle X, Y, BubbleW, H, px(20.0)
 		double Ty = Y + 10.0
 		if Mine {
 			C.set_font font("Sans", 17.0)
 			C.set_color P.OnAccent
 			for L in wrapped shown(Lines[I].Latin), Room {
 				C.write X + 14.0, Ty, L
-				Ty += 26.0
+				Ty += px 26.0
 			}
 			if Lines[I].Correction.length > 0 {
 				Ty += 6.0
@@ -631,12 +684,12 @@ object cabtalk : gui.window {
 				C.set_font font("Sans Bold", 15.0)
 				for L in wrapped "✓ " + shown(Lines[I].Correction), Room {
 					C.write X + 14.0, Ty, L
-					Ty += 22.0
+					Ty += px 22.0
 				}
 				C.set_font font("Sans", 13.0)
 				for L in wrapped Lines[I].Note.copy, Room {
 					C.write X + 14.0, Ty, L
-					Ty += 19.0
+					Ty += px 19.0
 				}
 			}
 			C.part "text", "You: " + Lines[I].Latin + (Lines[I].Correction.length > 0 ? ". Put right: " + Lines[I].Correction + ". " + Lines[I].Note : ""), X, Y, BubbleW, H
@@ -663,7 +716,7 @@ object cabtalk : gui.window {
 			}
 			double Ww = C.text_width(Pc.Kept) + C.text_width(Pc.Gone)
 			if Wx > 0.0 && Wx + Ww > Room {
-				Row += 28.0
+				Row += px 28.0
 				Wx = 0.0
 			}
 			double Wx0 = X + 14.0 + Wx
@@ -685,29 +738,29 @@ object cabtalk : gui.window {
 				// (the tie: a little arc under the gap to the next word)
 				C.set_color P.Accent
 				C.set_line_width 1.5
-				C.path Cx - 2.0, Row + 22.0, 1.0, "M0 0 Q6 5 12 0"
+				C.path Cx - 2.0, Row + px(22.0), 1.0, "M0 0 Q6 5 12 0"
 			}
 			add_zone Wx0, Row - 4.0, Cx - Wx0, 30.0, "word", (int)I, Word
 			Word++
 			Wx = Cx - X - 14.0
 		}
-		Ty = Row + 28.0
+		Ty = Row + px(28.0)
 		if English || Lines[I].Shown {
 			Ty += 4.0
 			C.set_font font("Sans", 14.0)
 			C.set_color P.Sub
 			for L in wrapped Lines[I].English.copy, Room {
 				C.write X + 14.0, Ty, L
-				Ty += 20.0
+				Ty += px 20.0
 			}
 		}
 		// (said again, and its English shown or hidden)
 		double By = Y + H - 32.0
-		if speech.can_speak {
+		if Voiced {
 			C.set_color P.Sub
 			C.set_line_width 1.8
-			C.path X + 14.0, By + 6.0, 0.8, "M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6"
-			add_zone X + 6.0, By, 40.0, 30.0, "say", (int)I, 0
+			C.path X + 14.0, By + 4.0, Phone ? 1.05 : 0.8, "M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6"
+			add_zone X + 6.0, By - (Phone ? 8.0 : 0.0), Phone ? 56.0 : 40.0, Phone ? 44.0 : 30.0, "say", (int)I, 0
 			C.part "button", "Say it again", X + 6.0, By, 40.0, 30.0
 		}
 		if !English {
@@ -723,7 +776,7 @@ object cabtalk : gui.window {
 	// the box to write in, the microphone, and Send
 	void draw_bar double W, double Y {
 		double X = SIDE
-		bool Mic = speech.can_hear
+		bool Mic = can_hear
 		double Right = 56.0 + (Mic ? 52.0 : 0.0)
 		double Bw = W - SIDE * 2.0 - Right
 		C.set_color P.Card
@@ -734,7 +787,7 @@ object cabtalk : gui.window {
 		C.set_font font("Sans", 17.0)
 		if Writing.Text.length == 0 {
 			C.set_color P.Sub
-			C.write X + 16.0, Y + 17.0, Listening ? "Listening…" : "Write in Latin…"
+			C.write X + 16.0, Y + 17.0, Listening ? "Listening… tap the microphone when done" : (Hearing ? "Hearing what you said…" : "Write in Latin…")
 		}
 		C.set_color P.Text
 		Writing.draw C, X + 16.0, Y + 8.0, Bw - 28.0, BAR_H - 24.0, Typing
@@ -860,7 +913,13 @@ object cabtalk : gui.window {
 		Words.add "Long marks (ā ē ī ō ū)"
 		Values.add Macrons ? "Shown" : "Hidden"
 		Whats.add "macrons"
-		if speech.can_speak {
+		if !Voiced {
+			// (no Latin voice here: on a phone, eSpeak NG's engine has one)
+			Words.add Phone ? "Hear the Latin: get eSpeak NG" : "Hear the Latin: install espeak-ng"
+			Values.add ""
+			Whats.add "voice"
+		}
+		if Voiced {
 			Words.add "Replies said aloud"
 			Values.add Aloud ? "Yes" : "No"
 			Whats.add "aloud"
@@ -943,6 +1002,13 @@ object cabtalk : gui.window {
 			Theme = Theme == "dark" ? "light" : (Theme == "light" ? "desktop" : "dark")
 			P = palette_for Theme
 			keep_setting "theme", Theme.copy
+		} else if What == "voice" {
+			if Phone {
+				desktop.open "https://f-droid.org/packages/com.reecedunn.espeak/"
+			} else {
+				Problem = "Install espeak-ng (it has Latin's voice), then start Cabtalk again"
+				SettingsOpen = false
+			}
 		} else if What == "new" {
 			Lines.clear
 			keep_talk
@@ -1123,7 +1189,7 @@ object cabtalk : gui.window {
 
 	// (the thinking dots: moving)
 	void tick {
-		if Thinking || Listening {
+		if Thinking || Listening || Hearing {
 			C.redraw
 		}
 	}
