@@ -2,9 +2,10 @@
 // look, in Cabby. Thomas Paul Whalan's.
 //
 //	the talk     what the companion says, in Latin with its long marks,
-//	             elisions marked (what's elided faint, a tie to the next
-//	             word) and said aloud as they run on, in restored
-//	             classical pronunciation; its English under it (or hidden,
+//	             written as it is, and said aloud with its elisions, in
+//	             restored classical pronunciation; in the classroom, under
+//	             it as it's said (what's elided faint, a tie to the next
+//	             word); its English under that (or hidden,
 //	             a tap on the line shows it); a word tapped, its dictionary
 //	             form, meaning and form. What you say, typed or spoken, put
 //	             right under it when it needed it.
@@ -719,9 +720,9 @@ object cabtalk : gui.window {
 	}
 
 	// the companion's Latin, word by word: a line's words and where they go
-	// (each word's piece, its x and row), as many rows as it takes
-	int latin_rows const str &Latin, double Room {
-		C.set_font font("Sans", 18.0)
+	// (each word's piece, its x and row), as many rows as it takes, at a size
+	int latin_rows const str &Latin, double Room, double Size {
+		C.set_font font("Sans", Size)
 		double X = 0.0
 		int Rows = 1
 		for Pc in elision.marked shown(Latin) {
@@ -749,7 +750,10 @@ object cabtalk : gui.window {
 			}
 			return H
 		}
-		H += (double)latin_rows(Lines[I].Latin.copy, Room) * px(28.0)
+		H += (double)latin_rows(Lines[I].Latin.copy, Room, 18.0) * px(28.0)
+		if elision_aid Lines[I].Latin.copy {
+			H += 4.0 + (double)latin_rows(Lines[I].Latin.copy, Room, 14.0) * px(22.0)
+		}
 		if (English || Lines[I].Shown) && Lines[I].English.length > 0 {
 			C.set_font font("Sans", 14.0)
 			H += 6.0 + (double)wrapped(Lines[I].English.copy, Room).length * px(20.0)
@@ -790,54 +794,11 @@ object cabtalk : gui.window {
 			C.part "text", "You: " + Lines[I].Latin + (Lines[I].Correction.length > 0 ? ". Put right: " + Lines[I].Correction + ". " + Lines[I].Note : ""), X, Y, BubbleW, H
 			return
 		}
-		// the companion's: its words, the elided ends faint, a tie to the next
-		C.set_font font("Sans", 18.0)
-		double Wx = 0.0
-		double Row = Ty
-		int Word = 0
-		for Pc in elision.marked shown(Lines[I].Latin) {
-			if !Pc.Word {
-				// (a gap: a space, or its comma; nothing where a tie is)
-				str Gap = Pc.Kept.trim
-				if Gap.length > 0 {
-					C.set_color P.Text
-					C.write X + 14.0 + Wx, Row, Gap
-					Wx += C.text_width Gap
-				}
-				if Wx > 0.0 {
-					Wx += C.text_width " "
-				}
-				continue
-			}
-			double Ww = C.text_width(Pc.Kept) + C.text_width(Pc.Gone)
-			if Wx > 0.0 && Wx + Ww > Room {
-				Row += px 28.0
-				Wx = 0.0
-			}
-			double Wx0 = X + 14.0 + Wx
-			double Cx = Wx0
-			if Pc.GoneFirst {
-				C.set_color P.Sub
-				C.write Cx, Row, Pc.Gone
-				Cx += C.text_width Pc.Gone
-			}
-			C.set_color P.Text
-			C.write Cx, Row, Pc.Kept
-			Cx += C.text_width Pc.Kept
-			if !Pc.GoneFirst && Pc.Gone.length > 0 {
-				C.set_color P.Edge
-				C.write Cx, Row, Pc.Gone
-				Cx += C.text_width Pc.Gone
-			}
-			if Pc.Tie {
-				// (the tie: a little arc under the gap to the next word)
-				C.set_color P.Accent
-				C.set_line_width 1.5
-				C.path Cx - 2.0, Row + px(22.0), 1.0, "M0 0 Q6 5 12 0"
-			}
-			add_zone Wx0, Row - 4.0, Cx - Wx0, 30.0, "word", (int)I, Word
-			Word++
-			Wx = Cx - X - 14.0
+		// the companion's: its words as they're written; in the classroom,
+		// under them, as they're said (what's elided faint, a tie to the next)
+		double Row = draw_latin I, Lines[I].Latin.copy, X, Ty, Room, false
+		if elision_aid Lines[I].Latin.copy {
+			Row = draw_latin(I, Lines[I].Latin.copy, X, Row + px(28.0) + 4.0, Room, true) - px(28.0) + px(22.0)
 		}
 		Ty = Row + px(28.0)
 		if (English || Lines[I].Shown) && Lines[I].English.length > 0 {
@@ -866,6 +827,85 @@ object cabtalk : gui.window {
 			add_zone X + 50.0, By, C.text_width(E) + 16.0, 30.0, "english", (int)I, 0
 		}
 		C.part "text", Name + ": " + Lines[I].Latin + ((English || Lines[I].Shown) ? ". " + Lines[I].English : ""), X, Y, BubbleW, H - 32.0
+	}
+
+	// whether a line's elisions are shown under it: the classroom's help,
+	// where it has any
+	bool elision_aid const str &Latin {
+		if Playground {
+			return false
+		}
+		for Pc in elision.marked shown(Latin) {
+			if Pc.Word && Pc.Gone.length > 0 {
+				return true
+			}
+		}
+		return false
+	}
+
+	// a line's Latin, from Y: as it's written (each word a zone, to tap for
+	// its meaning), or Marked, smaller, as it's said; the last row's y
+	double draw_latin long I, const str &Latin, double X, double Y, double Room, bool Marked {
+		double Size = Marked ? 14.0 : 18.0
+		double Step = Marked ? px(22.0) : px(28.0)
+		C.set_font font("Sans", Size)
+		double Wx = 0.0
+		double Row = Y
+		int Word = 0
+		for Pc in elision.marked shown(Latin) {
+			if !Pc.Word {
+				// (a gap: a space, or its comma; nothing where a tie is)
+				str Gap = Pc.Kept.trim
+				if Gap.length > 0 {
+					C.set_color Marked ? P.Accent.copy : P.Text.copy
+					C.write X + 14.0 + Wx, Row, Gap
+					Wx += C.text_width Gap
+				}
+				if Wx > 0.0 {
+					Wx += C.text_width " "
+				}
+				continue
+			}
+			double Ww = C.text_width(Pc.Kept) + C.text_width(Pc.Gone)
+			if Wx > 0.0 && Wx + Ww > Room {
+				Row += Step
+				Wx = 0.0
+			}
+			double Wx0 = X + 14.0 + Wx
+			double Cx = Wx0
+			if !Marked {
+				// (as it's written: the whole word, nothing faint)
+				str Whole = Pc.GoneFirst ? Pc.Gone + Pc.Kept : Pc.Kept + Pc.Gone
+				C.set_color P.Text
+				C.write Cx, Row, Whole
+				Cx += C.text_width Whole
+				add_zone Wx0, Row - 4.0, Cx - Wx0, 30.0, "word", (int)I, Word
+				Word++
+				Wx = Cx - X - 14.0
+				continue
+			}
+			if Pc.GoneFirst {
+				C.set_color P.Edge
+				C.write Cx, Row, Pc.Gone
+				Cx += C.text_width Pc.Gone
+			}
+			C.set_color P.Accent
+			C.write Cx, Row, Pc.Kept
+			Cx += C.text_width Pc.Kept
+			if !Pc.GoneFirst && Pc.Gone.length > 0 {
+				C.set_color P.Edge
+				C.write Cx, Row, Pc.Gone
+				Cx += C.text_width Pc.Gone
+			}
+			if Pc.Tie {
+				// (the tie: a little arc under the gap to the next word)
+				C.set_color P.Accent
+				C.set_line_width 1.5
+				C.path Cx - 2.0, Row + px(17.0), 0.8, "M0 0 Q6 5 12 0"
+			}
+			Wx = Cx - X - 14.0
+		}
+		return Row
 	}
 
 	// the box to write in, the microphone, and Send

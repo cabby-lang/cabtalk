@@ -49,7 +49,7 @@ grep -q '"correction":"Citharā lūdō et discipulōs doceō."' "$HOME/.local/sh
 grep -q "^discipulus	" "$HOME/.local/share/cabtalk/known.tsv" || fail "the words you used, known ($(cat "$HOME/.local/share/cabtalk/known.tsv"))"
 ok "a pretend companion: it begins, a line sent and put right, the words you used kept"
 
-run "$(shot again) press 1 120 367; wait 50; $(shot word)"
+run "$(shot again) press 1 100 316; wait 50; $(shot word)"
 said "lines 3, known 2, answering pretend" || fail "the conversation kept for next time ($(head -1 "$WORK/out"))"
 said "word amīce: amīcus, friend" || fail "a word tapped: its card ($(grep -E "tap|word" "$WORK/out"))"
 ok "kept for next time; a word tapped, its meaning"
