@@ -154,7 +154,7 @@ object cabtalk : gui.window {
 	str Level = "a beginner"
 	bool English = true
 	bool Playground            // just the Latin, quick, no help (the classroom: all of it)
-	str QuickModel = "gemini-3.5-flash-lite"   // the playground's: a light model, thinking least
+	str QuickModel = "gemini-3.8-flash"   // the playground's (Flash-Lite was quicker, but lost the thread)
 	bool SendSaid = true       // what you say, sent as soon as you stop
 	bool GeminiHears = true    // heard by Gemini with its answer (else Whisper, here)
 	str Saying                 // (a recording being heard with the answer: its file)
@@ -223,7 +223,7 @@ object cabtalk : gui.window {
 		Level = settings.get "cabtalk", "level", "a beginner"
 		English = settings.get("cabtalk", "english", "yes") == "yes"
 		Playground = settings.get("cabtalk", "mode", "classroom") == "playground"
-		QuickModel = settings.get "cabtalk", "playground_model", "gemini-3.5-flash-lite"
+		QuickModel = settings.get "cabtalk", "playground_model", "gemini-3.8-flash"
 		SendSaid = settings.get("cabtalk", "send_said", "yes") == "yes"
 		GeminiHears = settings.get("cabtalk", "hearing", "gemini") == "gemini"
 		Macrons = settings.get("cabtalk", "long_marks", "yes") == "yes"
@@ -334,17 +334,21 @@ object cabtalk : gui.window {
 		Brain.Playground = Playground
 		// (the playground: a light model, thinking least, the last few lines)
 		Brain.Model = Playground && Backend == "gemini" ? QuickModel.copy : Model.copy
-		Brain.ThinkingLevel = Playground ? "MINIMAL" : "LOW"
+		Brain.ThinkingLevel = "LOW"
 		Brain.AudioPath = Saying.copy
 		json Turns = json.list
 		// (the playground: the last few lines, and fewer words: less to read)
-		long Most = Playground ? 12 : (long)MOST_TURNS
+		long Most = Playground ? 20 : (long)MOST_TURNS
 		long From = Lines.length > Most ? Lines.length - Most : 0
 		for long I = From; I < Lines.length; I++ {
 			json T = json.lookup
 			T["role"] = Lines[I].Mine ? "user" : "model"
 			// (your line said aloud: the recording's, not its stand-in's)
 			bool Said = I == Lines.length - 1 && Saying.length > 0
+			// (a line said that wasn't heard: not sent, as if it said "🎤 …")
+			if !Said && Lines[I].Latin == SAID {
+				continue
+			}
 			T["text"] = Said ? "" : Lines[I].Latin.copy
 			Turns.add T
 		}

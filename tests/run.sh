@@ -72,6 +72,7 @@ if command -v python3 >/dev/null; then
 	grep -qx "path /v1beta/models/gemini-3.8-flash:generateContent" "$WORK/gemini.log" || fail "Gemini: its address ($(head -3 "$WORK/gemini.log"))"
 	grep -qx "key secret-key-123" "$WORK/gemini.log" || fail "Gemini: the key, in x-goog-api-key"
 	grep -qx "json application/json" "$WORK/gemini.log" || fail "Gemini: asked for JSON"
+	grep -qx "temperature 1\(.0\)\?" "$WORK/gemini.log" || fail "Gemini: its temperature left at 1 ($(grep temperature "$WORK/gemini.log"))"
 	grep -qx "thinking LOW" "$WORK/gemini.log" || fail "Gemini: told to think only a little ($(grep thinking "$WORK/gemini.log"))"
 	grep -qx "schema OBJECT" "$WORK/gemini.log" || fail "Gemini: given the answer's form"
 	grep -qx "most 4096" "$WORK/gemini.log" || fail "Gemini: a limit on the answer"
@@ -86,8 +87,8 @@ if command -v python3 >/dev/null; then
 	said "mode playground" || fail "the playground, chosen ($(grep tap "$WORK/out"))"
 	grep -qx "most 512" "$WORK/gemini.log" || fail "the playground: a short limit ($(grep most "$WORK/gemini.log"))"
 	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "the playground: its instructions"
-	grep -q "^path /v1beta/models/gemini-3.5-flash-lite:generateContent$" "$WORK/gemini.log" || fail "the playground: its light model ($(grep path "$WORK/gemini.log"))"
-	grep -qx "thinking level MINIMAL" "$WORK/gemini.log" || fail "the playground: thinking least"
+	grep -q "^path /v1beta/models/gemini-3.8-flash:generateContent$" "$WORK/gemini.log" || fail "the playground: its model ($(grep path "$WORK/gemini.log"))"
+	grep -qx "thinking level LOW" "$WORK/gemini.log" || fail "the playground: thinking a little"
 	ok "the playground: just the Latin, asked for quickly"
 	# a line said aloud: its recording sent with the conversation, heard and
 	# answered in one asking
