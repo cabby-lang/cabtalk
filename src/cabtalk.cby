@@ -151,6 +151,7 @@ object cabtalk : gui.window {
 	str Name = "Lūcia"
 	str Level = "a beginner"
 	bool English = true
+	bool Playground            // just the Latin, quick, no help (the classroom: all of it)
 	bool Macrons = true
 	bool Aloud = true
 	long Rate = 150
@@ -191,6 +192,10 @@ object cabtalk : gui.window {
 		}
 	}
 
+	void say_mode {
+		tell "mode " + (Playground ? "playground" : "classroom")
+	}
+
 	void tell const str &Words {
 		if Tells {
 			println Words
@@ -211,6 +216,7 @@ object cabtalk : gui.window {
 		Name = settings.get "cabtalk", "name", "Lūcia"
 		Level = settings.get "cabtalk", "level", "a beginner"
 		English = settings.get("cabtalk", "english", "yes") == "yes"
+		Playground = settings.get("cabtalk", "mode", "classroom") == "playground"
 		Macrons = settings.get("cabtalk", "long_marks", "yes") == "yes"
 		Aloud = settings.get("cabtalk", "aloud", "yes") == "yes"
 		str R = settings.get "cabtalk", "rate", "150"
@@ -314,7 +320,9 @@ object cabtalk : gui.window {
 		Brain.Key = Backend == "gemini" ? gemini_key  : ""
 		Brain.Model = Model.copy
 		Brain.Address = Address.copy
-		Brain.Instructions = brain_instructions Name, Level
+		Brain.LogPath = folder  + "/gemini.log"
+		Brain.Instructions = Playground ? brain_playground(Name, Level) : brain_instructions(Name, Level)
+		Brain.Playground = Playground
 		json Turns = json.list
 		long From = Lines.length > MOST_TURNS ? Lines.length - MOST_TURNS : 0
 		for long I = From; I < Lines.length; I++ {
@@ -533,9 +541,16 @@ object cabtalk : gui.window {
 		C.set_font font("Sans", 13.0)
 		C.set_color P.Sub
 		str With = "with " + Name + " · " + Known.count_known.text + " words known"
-		C.write SIDE + 4.0, TOP + 40.0, look.fitted(C, With, W - SIDE * 2.0 - 70.0)
+		C.write SIDE + 4.0, TOP + 40.0, look.fitted(C, With, Phone ? W - SIDE * 2.0 - 70.0 : W - SIDE * 2.0 - 300.0)
 		draw_round_button W - SIDE - 44.0, TOP + 4.0, 44.0, "M5 12h.01 M12 12h.01 M19 12h.01", "settings", "Settings"
+		// (the switch: beside ⋯ on a computer; on a phone, a row of its own)
 		double Top = TOP + 70.0
+		if Phone {
+			draw_mode W - SIDE, Top - 4.0
+			Top += px(36.0) + 8.0
+		} else {
+			draw_mode W - SIDE - 56.0, TOP + 8.0
+		}
 		double Foot = H - BAR_H - (Phone ? 24.0 : 12.0)
 		draw_talk W, Top, Foot
 		draw_bar W, Foot
@@ -545,6 +560,37 @@ object cabtalk : gui.window {
 		if SettingsOpen {
 			draw_settings W, H
 		}
+	}
+
+	// Classroom (the Latin with its help: the English, the words, your
+	// Latin put right) or Playground (just the Latin, quick): two halves
+	// of a switch, right-aligned at X
+	void draw_mode double Right, double Y {
+		C.set_font font("Sans Bold", 13.0)
+		list str Words = {"Classroom", "Playground"}
+		double Pad = 14.0
+		double H = px 36.0
+		double W0 = C.text_width(Words[0]) + Pad * 2.0
+		double W1 = C.text_width(Words[1]) + Pad * 2.0
+		double X = Right - W0 - W1
+		C.set_color P.Edge
+		C.fill_round_rectangle X, Y, W0 + W1, H, H / 2.0
+		double Ox = Playground ? X + W0 : X
+		double Ow = Playground ? W1 : W0
+		C.set_color P.Accent
+		C.fill_round_rectangle Ox, Y, Ow, H, H / 2.0
+		for i in 2 {
+			bool On = (i == 1) == Playground
+			C.set_color On ? P.OnAccent.copy : P.Text.copy
+			double Wx = i == 0 ? X + Pad : X + W0 + Pad
+			C.write Wx, Y + H / 2.0 - px(9.0), Words[i]
+		}
+		add_zone X, Y, W0, H, "classroom", 0, 0
+		add_zone X + W0, Y, W1, H, "playground", 0, 0
+		int A = C.part "toggle", "Classroom: the Latin with its help", X, Y, W0, H
+		C.part_detail A, Playground ? "Off" : "On"
+		int B = C.part "toggle", "Playground: just the Latin, quick", X + W0, Y, W1, H
+		C.part_detail B, Playground ? "On" : "Off"
 	}
 
 	void draw_round_button double X, double Y, double Size, const str &Glyph, const str &What, const str &Said {
@@ -655,7 +701,7 @@ object cabtalk : gui.window {
 			return H
 		}
 		H += (double)latin_rows(Lines[I].Latin.copy, Room) * px(28.0)
-		if English || Lines[I].Shown {
+		if (English || Lines[I].Shown) && Lines[I].English.length > 0 {
 			C.set_font font("Sans", 14.0)
 			H += 6.0 + (double)wrapped(Lines[I].English.copy, Room).length * px(20.0)
 		}
@@ -745,7 +791,7 @@ object cabtalk : gui.window {
 			Wx = Cx - X - 14.0
 		}
 		Ty = Row + px(28.0)
-		if English || Lines[I].Shown {
+		if (English || Lines[I].Shown) && Lines[I].English.length > 0 {
 			Ty += 4.0
 			C.set_font font("Sans", 14.0)
 			C.set_color P.Sub
@@ -763,7 +809,7 @@ object cabtalk : gui.window {
 			add_zone X + 6.0, By - (Phone ? 8.0 : 0.0), Phone ? 56.0 : 40.0, Phone ? 44.0 : 30.0, "say", (int)I, 0
 			C.part "button", "Say it again", X + 6.0, By, 40.0, 30.0
 		}
-		if !English {
+		if !English && Lines[I].English.length > 0 {
 			C.set_font font("Sans", 13.0)
 			C.set_color P.Accent
 			str E = Lines[I].Shown ? "Hide English" : "English"
@@ -1072,7 +1118,11 @@ object cabtalk : gui.window {
 			C.redraw
 			return
 		}
-		if Hit.What == "settings" {
+		if Hit.What == "classroom" || Hit.What == "playground" {
+			Playground = Hit.What == "playground"
+			keep_setting "mode", Playground ? "playground" : "classroom"
+			say_mode
+		} else if Hit.What == "settings" {
 			SettingsOpen = true
 		} else if Hit.What == "send" {
 			send
@@ -1086,9 +1136,12 @@ object cabtalk : gui.window {
 		} else if Hit.What == "english" {
 			Lines[Hit.N].Shown = !Lines[Hit.N].Shown
 		} else if Hit.What == "word" {
-			CardLine = Hit.N
-			CardWord = Hit.M
 			gloss G = word_of Hit.N, Hit.M
+			// (a playground line's words have no meanings given: no card)
+			if G.Lemma.length > 0 {
+				CardLine = Hit.N
+				CardWord = Hit.M
+			}
 			if G.Lemma.length > 0 {
 				Known.asked G.Lemma, G.Meaning
 				Known.keep

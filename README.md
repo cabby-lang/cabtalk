@@ -47,6 +47,14 @@ pronunciation, as on the computer. Cabtalk uses it by itself once it's
 there (⋯ has a link to it until then). What you say into the microphone
 is heard by Gemini, with your key.
 
+## Classroom or playground
+
+The switch at the top: **Classroom** is the Latin with all its help (its
+English, each word's meaning and form, your Latin put right, what you
+know kept); **Playground** is just the Latin, quicker to come (Gemini has
+far less to write), with no help, for when you want to talk and keep
+going. Either way it's said aloud with its elisions.
+
 ## Who answers
 
 Tap **⋯**, then **Who answers**:

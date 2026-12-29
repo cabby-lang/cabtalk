@@ -20,6 +20,8 @@ class Gemini(BaseHTTPRequestHandler):
             f.write("path " + self.path + "\n")
             f.write("key " + str(self.headers.get("x-goog-api-key")) + "\n")
             f.write("json " + body["generationConfig"]["responseMimeType"] + "\n")
+            f.write("schema " + body["generationConfig"].get("responseSchema", {}).get("type", "none") + "\n")
+            f.write("most " + str(body["generationConfig"].get("maxOutputTokens", "none")) + "\n")
             f.write("thinking " + body["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel", "none") + "\n")
             f.write("instructions " + body["systemInstruction"]["parts"][0]["text"][:40] + "\n")
             for c in body["contents"]:

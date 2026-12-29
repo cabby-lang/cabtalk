@@ -73,10 +73,20 @@ if command -v python3 >/dev/null; then
 	grep -qx "key secret-key-123" "$WORK/gemini.log" || fail "Gemini: the key, in x-goog-api-key"
 	grep -qx "json application/json" "$WORK/gemini.log" || fail "Gemini: asked for JSON"
 	grep -qx "thinking LOW" "$WORK/gemini.log" || fail "Gemini: told to think only a little"
+	grep -qx "schema OBJECT" "$WORK/gemini.log" || fail "Gemini: given the answer's form"
+	grep -qx "most 4096" "$WORK/gemini.log" || fail "Gemini: a limit on the answer"
+	grep -q "^status 200 after " "$HOME/.local/share/cabtalk/gemini.log" || fail "Gemini: each try written down ($(cat "$HOME/.local/share/cabtalk/gemini.log" 2>/dev/null))"
 	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "Gemini: the instructions"
 	grep -q "^turn user: \[Words the learner knows: .*discipulus.*\] *Rōmae habitō$" "$WORK/gemini.log" || fail "Gemini: your line, with the words you know ($(grep turn "$WORK/gemini.log" | tail -2))"
 	said "said: Salvē! Ubi habitās?" || fail "Gemini's answer shown"
 	ok "a pretend Gemini: its address, the key, the instructions, the words known; its answer"
+	# the playground: just the Latin (a short form, a short limit)
+	: >"$WORK/gemini.log"
+	CABTALK_GEMINI="http://127.0.0.1:$PORT" run "press 1 390 41; wait 100; press 1 200 790; text Salvē; key enter; wait 1500"
+	said "mode playground" || fail "the playground, chosen ($(grep tap "$WORK/out"))"
+	grep -qx "most 512" "$WORK/gemini.log" || fail "the playground: a short limit ($(grep most "$WORK/gemini.log"))"
+	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "the playground: its instructions"
+	ok "the playground: just the Latin, asked for quickly"
 	kill $GEMINI
 else
 	echo "skip a pretend Gemini (no python3)"
