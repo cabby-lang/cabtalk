@@ -30,7 +30,7 @@ cabtalk.apk: $(SOURCES)
 
 check:
 	$(CABBY) --check src/cabtalk.cby
-	$(CABBY) --style $(SOURCES)
+	$(CABBY) --style src/cabtalk.cby $(filter-out src/cabtalk.cby,$(SOURCES))
 
 test: cabtalk
 	tests/run.sh ./cabtalk
