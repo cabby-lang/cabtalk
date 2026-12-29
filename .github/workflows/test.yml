@@ -1,0 +1,53 @@
+# Cabtalk built, checked and tested on Arch (its window run by a script
+# with no screen, talking with a pretend companion and a pretend Gemini);
+# and built as an Android app, kept (cabtalk-android) to put on a phone.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what Cabtalk builds with
+        run: ci/install.sh
+      - name: Build Cabby
+        run: |
+          # (Cabby's branch of the same name as this one, if there is one, else its main)
+          git clone --depth 1 --branch "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" https://github.com/cabby-lang/cabby /opt/cabby ||
+            git clone --depth 1 https://github.com/cabby-lang/cabby /opt/cabby
+          make -C /opt/cabby -j"$(nproc)" cabby lib/libcabbyrt.a lib/libcabbygui.so lib/libcabbygui.a lib/gui.link \
+            lib/libcabbysound.a lib/libcabbysound.so lib/sound.link
+          echo /opt/cabby >> "$GITHUB_PATH"
+      - name: Check
+        run: make check
+      - name: Build
+        run: make
+      - name: Test
+        run: make test
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Cabby, and its runtime for Android
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang libffi-dev pkg-config python3-pil
+          git clone --depth 1 --branch "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" https://github.com/cabby-lang/cabby /opt/cabby ||
+            git clone --depth 1 https://github.com/cabby-lang/cabby /opt/cabby
+          make -C /opt/cabby -j"$(nproc)" cabby
+          make -C /opt/cabby android
+          echo /opt/cabby >> "$GITHUB_PATH"
+      - name: Build the app
+        run: make apk && ls -la cabtalk.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cabtalk-android
+          path: cabtalk.apk

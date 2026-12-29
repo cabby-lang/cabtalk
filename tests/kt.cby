@@ -1,0 +1,17 @@
+// known's own test: words met, used and asked about, kept and read back
+use local ../src/known
+
+int main int Argc, str Argv[] {
+	knowledge K
+	K.open Argv[1]
+	K.met "amīcus", "friend", false
+	K.met "amīcus", "friend", false
+	K.met "amīcus", "friend", true
+	K.met "via", "road", false
+	K.asked "via", "road"
+	K.keep
+	knowledge Again
+	Again.open Argv[1]
+	println Again.well_known(10).join(","), "|", Again.to_bring_back(5).join(","), "|", Again.count_known
+	return 0
+}

@@ -1,0 +1,1136 @@
+// cabtalk.cby -- Cabtalk: a Latin conversation companion, in Cabpatch's
+// look, in Cabby. Thomas Paul Whalan's.
+//
+//	the talk     what the companion says, in Latin with its long marks,
+//	             elisions marked (what's elided faint, a tie to the next
+//	             word) and said aloud as they run on, in restored
+//	             classical pronunciation; its English under it (or hidden,
+//	             a tap on the line shows it); a word tapped, its dictionary
+//	             form, meaning and form. What you say, typed or spoken, put
+//	             right under it when it needed it.
+//	⋯            who answers (Gemini, with your key, or a model of your
+//	             own, Ollama's), your level, English shown or not, long
+//	             marks shown or not, replies said aloud, the voice's speed,
+//	             the colours, a new conversation, and the words you know.
+//
+// What you know is kept here (known.tsv), whoever answers: the companion
+// is asked to talk mostly in it, bring in a few new words, and bring back
+// those you've asked about. The conversation's kept too (talk.json).
+//
+// $CABTALK_PRETEND: a file of pretend replies, one a line, in the JSON the
+// companion answers in (for the tests); $CABTALK_TELL: what it does,
+// printed.
+
+use gui
+use look
+use json
+use files
+use directories
+use settings
+use secrets
+use speech
+use shell
+use time
+use threads
+use local looks
+use local elision
+use local known
+use local brain
+
+const double TOP = 16.0
+const double SIDE = 16.0
+const double BAR_H = 64.0          // the box to type in, at the foot
+const int MOST_TURNS = 30          // the conversation sent each time: its last so many lines
+
+// a word of what the companion said: as written, its dictionary form,
+// meaning and form
+struct gloss {
+	str Form
+	str Lemma
+	str Meaning
+	str Grammar
+}
+
+// a line of the conversation
+struct line_said {
+	bool Mine
+	str Latin
+	str English
+	str Correction     // (yours, put right; "" if it was right)
+	str Note
+	list gloss Words
+	bool Shown         // its English shown (with English hidden in the settings)
+}
+
+// a place on the canvas that does something
+struct zone {
+	double X
+	double Y
+	double W
+	double H
+	str What
+	int N
+	int M
+}
+
+// the voice: what's said, said on a thread of its own (it takes a while)
+object sayer : threads.worker {
+	str Text
+	long Rate = 150
+	void work {
+		speech.speaker S
+		S.set_language "la"
+		S.set_rate Rate
+		S.say Text
+	}
+}
+
+// the microphone: what's said into it, heard (Whisper, in Latin)
+object hearer : threads.worker {
+	long Seconds = 8
+	str Heard
+	void work {
+		speech.listener L
+		L.set_language "la"
+		Heard = L.hear_for(time.seconds((double)Seconds)).trim
+	}
+}
+
+object cabtalk : gui.window {
+	gui.canvas C
+	list zone Zones
+	palette P
+	str Theme = "dark"
+	bool Phone
+	bool Tells
+
+	list line_said Lines
+	double Scroll              // how far up from the newest
+	double MostScroll
+	look.text_box Writing          // what you're writing
+	bool Typing
+
+	knowledge Known
+	thinker Brain
+	sayer Voice
+	hearer Ears
+	bool Thinking
+	bool Listening
+	str Problem                // what went wrong last, shown above the box
+
+	// a word tapped: its card
+	int CardLine = -1
+	int CardWord = -1
+
+	// the settings
+	bool SettingsOpen
+	str Editing                // a setting being typed: "key", "model", "address", "name"
+	look.text_box Field
+	str Backend = "gemini"
+	str Model = "gemini-3.8-flash"
+	str Address = "http://localhost:11434"
+	str Name = "Lūcia"
+	str Level = "a beginner"
+	bool English = true
+	bool Macrons = true
+	bool Aloud = true
+	long Rate = 150
+
+	void build {
+		set_title "Cabtalk"
+		set_size 520, 820
+		set_margin 0
+		Phone = gui.one_window
+		Tells = shell.has "CABTALK_TELL"
+		read_settings
+		P = palette_for Theme
+		C = add_canvas 0, 0
+		C.on_draw draw
+		C.on_click clicked
+		C.on_pan panned
+		C.on_wheel wheeled
+		C.set_description "Cabtalk"
+		on_key keyed
+		if !Phone {
+			on_text typed_text_in
+		}
+		Brain.on_done thought
+		every time.milliseconds(300), tick
+		Ears.on_done heard
+		Writing.Size = 17.0
+		Field.Size = 15.0
+		Known.open folder 
+		load_talk
+		if shell.has "CABTALK_PRETEND" {
+			Backend = "pretend"
+		}
+		tell "lines " + Lines.length.text + ", known " + Known.count_known.text + ", answering " + Backend
+		// (nothing said yet: the companion begins)
+		if Lines.length == 0 {
+			ask_brain
+		}
+	}
+
+	void tell const str &Words {
+		if Tells {
+			println Words
+		}
+	}
+
+	str folder {
+		str F = directories.save_folder "cabtalk"
+		directories.make F
+		return F
+	}
+
+	void read_settings {
+		Theme = settings.get "cabtalk", "theme", "dark"
+		Backend = settings.get "cabtalk", "answering", "gemini"
+		Model = settings.get "cabtalk", "model", "gemini-3.8-flash"
+		Address = settings.get "cabtalk", "ollama", "http://localhost:11434"
+		Name = settings.get "cabtalk", "name", "Lūcia"
+		Level = settings.get "cabtalk", "level", "a beginner"
+		English = settings.get("cabtalk", "english", "yes") == "yes"
+		Macrons = settings.get("cabtalk", "long_marks", "yes") == "yes"
+		Aloud = settings.get("cabtalk", "aloud", "yes") == "yes"
+		str R = settings.get "cabtalk", "rate", "150"
+		Rate = R.is_int ? R.to_long : 150
+	}
+
+	void keep_setting const str &Key, const str &Value const {
+		settings.set "cabtalk", Key, Value
+	}
+
+	// Gemini's key: the keyring's, or a file of yours alone
+	str gemini_key {
+		if secrets.can_use_keyring {
+			str K = secrets.from_keyring "cabtalk", "gemini"
+			if K.length > 0 {
+				return K
+			}
+		}
+		str Path = folder  + "/gemini-key"
+		return files.exists(Path) ? files.read(Path).trim : ""
+	}
+
+	void keep_gemini_key const str &Key {
+		bool Kept = secrets.can_use_keyring && secrets.keep_in_keyring("cabtalk", "gemini", Key)
+		str Path = folder  + "/gemini-key"
+		if Kept {
+			if files.exists Path {
+				files.delete Path
+			}
+			return
+		}
+		files.write Path, Key
+		shell.run "chmod 600 '" + Path + "'"
+	}
+
+	// ---- the conversation, kept
+
+	void load_talk {
+		str Path = folder  + "/talk.json"
+		if !files.exists(Path) || !json.can_read(files.read(Path)) {
+			return
+		}
+		json All = json.read files.read(Path)
+		for J in All {
+			line_said L
+			L.Mine = J["mine"].bool_or false
+			L.Latin = J["latin"].str_or ""
+			L.English = J["english"].str_or ""
+			L.Correction = J["correction"].str_or ""
+			L.Note = J["note"].str_or ""
+			if J["words"].is_list {
+				for W in J["words"] {
+					gloss G
+					G.Form = W["form"].str_or ""
+					G.Lemma = W["lemma"].str_or ""
+					G.Meaning = W["meaning"].str_or ""
+					G.Grammar = W["grammar"].str_or ""
+					L.Words.add G
+				}
+			}
+			Lines.add L
+		}
+	}
+
+	void keep_talk {
+		json All = json.list
+		long From = Lines.length > 200 ? Lines.length - 200 : 0
+		for long I = From; I < Lines.length; I++ {
+			json J = json.lookup
+			J["mine"] = Lines[I].Mine
+			J["latin"] = Lines[I].Latin.copy
+			J["english"] = Lines[I].English.copy
+			J["correction"] = Lines[I].Correction.copy
+			J["note"] = Lines[I].Note.copy
+			json Ws = json.list
+			for G in Lines[I].Words {
+				json W = json.lookup
+				W["form"] = G.Form.copy
+				W["lemma"] = G.Lemma.copy
+				W["meaning"] = G.Meaning.copy
+				W["grammar"] = G.Grammar.copy
+				Ws.add W
+			}
+			J["words"] = Ws
+			All.add J
+		}
+		str Path = folder  + "/talk.json"
+		files.write Path + ".next", All.text
+		files.rename Path + ".next", Path else {
+			return
+		}
+	}
+
+	// ---- asking the companion
+
+	void ask_brain {
+		if Thinking {
+			return
+		}
+		Brain.Backend = Backend.copy
+		Brain.Key = Backend == "gemini" ? gemini_key  : ""
+		Brain.Model = Model.copy
+		Brain.Address = Address.copy
+		Brain.Instructions = brain_instructions Name, Level
+		json Turns = json.list
+		long From = Lines.length > MOST_TURNS ? Lines.length - MOST_TURNS : 0
+		for long I = From; I < Lines.length; I++ {
+			json T = json.lookup
+			T["role"] = Lines[I].Mine ? "user" : "model"
+			T["text"] = Lines[I].Latin.copy
+			Turns.add T
+		}
+		// (what's known, with the last of yours; or, beginning, a word to start)
+		str Knowing = brain_knowing Known.well_known(60), Known.to_bring_back(8)
+		if Turns.length == 0 || !Lines[Lines.length - 1].Mine {
+			json T = json.lookup
+			T["role"] = "user"
+			T["text"] = Knowing + "(Begin the conversation: greet me and ask me something.)"
+			Turns.add T
+		} else {
+			long Last = Turns.length - 1
+			str Mine = Turns[Last]["text"].str
+			Turns[Last]["text"] = Knowing + Mine
+		}
+		Brain.Turns = Turns
+		long Mine = 0
+		for L in Lines {
+			if L.Mine {
+				Mine++
+			}
+		}
+		Brain.Turn = Mine
+		Thinking = true
+		Problem = ""
+		tell "asking " + Backend
+		Brain.start
+		C.redraw
+	}
+
+	// the companion's answer come
+	void thought {
+		Thinking = false
+		if !Brain.Ok {
+			Problem = Brain.Problem.copy
+			tell "problem: " + Problem
+			C.redraw
+			return
+		}
+		json A = json.read Brain.Answer
+		line_said L
+		L.Latin = A["latin"].str_or("").trim
+		L.English = A["english"].str_or ""
+		if A["words"].is_list {
+			for W in A["words"] {
+				gloss G
+				G.Form = W["form"].str_or ""
+				G.Lemma = W["lemma"].str_or ""
+				G.Meaning = W["meaning"].str_or ""
+				G.Grammar = W["grammar"].str_or ""
+				Known.met G.Lemma, G.Meaning, false
+				L.Words.add G
+			}
+		}
+		// (yours: put right, and the words you used well)
+		if Lines.length > 0 && Lines[Lines.length - 1].Mine {
+			long Me = Lines.length - 1
+			Lines[Me].Correction = A["correction"].str_or("").trim
+			Lines[Me].Note = A["note"].str_or("").trim
+			if Lines[Me].Correction.lower == Lines[Me].Latin.lower {
+				Lines[Me].Correction = ""
+				Lines[Me].Note = ""
+			}
+		}
+		if A["learner_words"].is_list {
+			for W in A["learner_words"] {
+				if W.is_str {
+					Known.met W.str, "", true
+				}
+			}
+		}
+		tell "said: " + L.Latin
+		Lines.add L
+		Known.keep
+		keep_talk
+		Scroll = 0.0
+		if Aloud {
+			say_line (int)Lines.length - 1
+		}
+		C.redraw
+	}
+
+	void send {
+		str Words = Writing.Text.trim
+		if Words.length == 0 || Thinking {
+			return
+		}
+		line_said L
+		L.Mine = true
+		L.Latin = Words.copy
+		Lines.add L
+		Writing.set ""
+		CardLine = -1
+		Scroll = 0.0
+		tell "you: " + Words
+		keep_talk
+		ask_brain
+		C.fresh_typing
+	}
+
+	// a line said aloud: its Latin, elided as it's spoken
+	void say_line int I {
+		if I < 0 || I >= (int)Lines.length || !speech.can_speak || !Voice.is_done {
+			return
+		}
+		Voice.Text = elision.spoken Lines[I].Latin
+		Voice.Rate = Rate
+		tell "saying: " + Voice.Text
+		Voice.start
+	}
+
+	void listen {
+		if Listening || !speech.can_hear {
+			return
+		}
+		Listening = true
+		Ears.start
+		C.redraw
+	}
+
+	void heard {
+		Listening = false
+		if Ears.Heard.length > 0 {
+			str Was = Writing.Text.trim
+			Writing.set Was.length > 0 ? Was + " " + Ears.Heard : Ears.Heard.copy
+			set_typing true
+		}
+		C.redraw
+	}
+
+	void set_typing bool On {
+		Typing = On
+		C.set_typing On
+		if On {
+			C.set_input "sentences"
+			C.fresh_typing
+		}
+	}
+
+	// ---- drawing
+
+	// (a phone's: bigger)
+	str font const str &Face, double Points const {
+		double Size = Phone ? Points * 1.2 : Points
+		return Face + " " + ((int)(Size + 0.5)).text
+	}
+
+	void add_zone double X, double Y, double W, double H, const str &What, int N, int M {
+		Zones.add zone{.X = X, .Y = Y, .W = W, .H = H, .What = What.copy, .N = N, .M = M}
+	}
+
+	int zone_at double X, double Y const {
+		long I = Zones.length - 1
+		while I >= 0 {
+			if X >= Zones[I].X && X < Zones[I].X + Zones[I].W && Y >= Zones[I].Y && Y < Zones[I].Y + Zones[I].H {
+				return (int)I
+			}
+			I--
+		}
+		return -1
+	}
+
+	// what's shown of Latin: with its long marks, or without
+	str shown const str &Latin const {
+		return Macrons ? Latin.copy : elision.unmarked(Latin)
+	}
+
+	void draw {
+		Zones.clear
+		double W = (double)C.width
+		double H = (double)C.height
+		C.set_color P.Back
+		C.fill_rectangle 0.0, 0.0, W, H
+		// the title
+		C.set_font font("Sans Bold", 24.0)
+		C.set_color P.Text
+		C.write SIDE + 4.0, TOP + 6.0, "Cabtalk"
+		C.set_font font("Sans", 13.0)
+		C.set_color P.Sub
+		str With = "with " + Name + " · " + Known.count_known.text + " words known"
+		C.write SIDE + 4.0, TOP + 40.0, look.fitted(C, With, W - SIDE * 2.0 - 70.0)
+		draw_round_button W - SIDE - 44.0, TOP + 4.0, 44.0, "M5 12h.01 M12 12h.01 M19 12h.01", "settings", "Settings"
+		double Top = TOP + 70.0
+		double Foot = H - BAR_H - (Phone ? 24.0 : 12.0)
+		draw_talk W, Top, Foot
+		draw_bar W, Foot
+		if CardLine >= 0 {
+			draw_card W, H
+		}
+		if SettingsOpen {
+			draw_settings W, H
+		}
+	}
+
+	void draw_round_button double X, double Y, double Size, const str &Glyph, const str &What, const str &Said {
+		C.set_color P.Edge
+		C.fill_circle X + Size / 2.0, Y + Size / 2.0, Size / 2.0
+		C.set_color P.Text
+		C.set_line_width 2.2
+		C.path X + Size * 0.27, Y + Size * 0.27, Size * 0.46 / 24.0, Glyph
+		add_zone X, Y, Size, Size, What, 0, 0
+		C.part "button", Said, X, Y, Size, Size
+	}
+
+	// the conversation, newest at the foot, scrolled up from there
+	void draw_talk double W, double Top, double Foot {
+		double Wd = W - SIDE * 2.0
+		double BubbleW = Wd * 0.86
+		// each line's height, laid out from the foot up
+		double Y = Foot + Scroll
+		C.clip 0.0, Top, W, Foot - Top
+		long I = Lines.length - 1
+		double Total = 0.0
+		// (thinking: three dots where the reply will be)
+		if Thinking {
+			Y -= 52.0
+			C.set_color P.Card
+			C.fill_round_rectangle SIDE, Y, 78.0, 40.0, 18.0
+			C.set_color P.Sub
+			long Dot = gui.now_ms / 300 % 3
+			for d in 3 {
+				C.fill_circle SIDE + 22.0 + (double)d * 17.0, Y + 20.0, (long)d == Dot ? 5.0 : 3.5
+			}
+			Total += 52.0
+		}
+		while I >= 0 {
+			double Lh = line_height I, BubbleW
+			Y -= Lh + 12.0
+			Total += Lh + 12.0
+			if Y + Lh >= Top && Y <= Foot {
+				draw_line I, Lines[I].Mine ? W - SIDE - BubbleW : SIDE, Y, BubbleW
+			}
+			I--
+		}
+		C.unclip
+		MostScroll = Total > Foot - Top ? Total - (Foot - Top) + 12.0 : 0.0
+		if Problem.length > 0 {
+			C.set_font font("Sans", 14.0)
+			double Pw = Wd
+			list str Said = wrapped Problem.copy, Pw - 24.0
+			double Ph = 16.0 + (double)Said.length * 20.0
+			C.set_color P.Card
+			C.fill_round_rectangle SIDE, Foot - Ph - 8.0, Pw, Ph, 14.0
+			C.set_color P.Danger
+			for k in Said.length {
+				C.write SIDE + 12.0, Foot - Ph + (double)k * 20.0, Said[k]
+			}
+			C.part "status", Problem, SIDE, Foot - Ph - 8.0, Pw, Ph
+		}
+	}
+
+	// Text in lines no wider than Room, at the font set
+	list str wrapped const str &Text, double Room {
+		list str Out
+		for Para in Text.split "\n" {
+			str Line = ""
+			for Word in Para.split " " {
+				str Try = Line.length > 0 ? Line + " " + Word : Word.copy
+				if Line.length > 0 && C.text_width(Try) > Room {
+					Out.add Line.copy
+					Line = Word.copy
+				} else {
+					Line = Try.copy
+				}
+			}
+			Out.add Line.copy
+		}
+		return Out
+	}
+
+	// the companion's Latin, word by word: a line's words and where they go
+	// (each word's piece, its x and row), as many rows as it takes
+	int latin_rows const str &Latin, double Room {
+		C.set_font font("Sans", 18.0)
+		double X = 0.0
+		int Rows = 1
+		for Pc in elision.marked shown(Latin) {
+			double Wd = C.text_width(Pc.Kept) + C.text_width(Pc.Gone)
+			if Pc.Word && X > 0.0 && X + Wd > Room {
+				Rows++
+				X = 0.0
+			}
+			X += Pc.Word ? Wd : (X == 0.0 ? 0.0 : C.text_width(" "))
+		}
+		return Rows
+	}
+
+	double line_height long I, double BubbleW {
+		double Room = BubbleW - 28.0
+		double H = 20.0
+		if Lines[I].Mine {
+			C.set_font font("Sans", 17.0)
+			H += (double)wrapped(shown(Lines[I].Latin), Room).length * 26.0
+			if Lines[I].Correction.length > 0 {
+				C.set_font font("Sans", 15.0)
+				H += 10.0 + (double)wrapped("✓ " + shown(Lines[I].Correction), Room).length * 22.0
+				C.set_font font("Sans", 13.0)
+				H += (double)wrapped(Lines[I].Note.copy, Room).length * 19.0
+			}
+			return H
+		}
+		H += (double)latin_rows(Lines[I].Latin.copy, Room) * 28.0
+		if English || Lines[I].Shown {
+			C.set_font font("Sans", 14.0)
+			H += 6.0 + (double)wrapped(Lines[I].English.copy, Room).length * 20.0
+		}
+		return H + 30.0   // (the speaker, and "English")
+	}
+
+	void draw_line long I, double X, double Y, double BubbleW {
+		double Room = BubbleW - 28.0
+		double H = line_height I, BubbleW
+		bool Mine = Lines[I].Mine
+		C.set_color Mine ? P.Accent.copy : P.Card.copy
+		C.fill_round_rectangle X, Y, BubbleW, H, 20.0
+		double Ty = Y + 10.0
+		if Mine {
+			C.set_font font("Sans", 17.0)
+			C.set_color P.OnAccent
+			for L in wrapped shown(Lines[I].Latin), Room {
+				C.write X + 14.0, Ty, L
+				Ty += 26.0
+			}
+			if Lines[I].Correction.length > 0 {
+				Ty += 6.0
+				C.set_color P.OnAccent
+				C.fill_rectangle X + 14.0, Ty, Room, 1.0
+				Ty += 6.0
+				C.set_font font("Sans Bold", 15.0)
+				for L in wrapped "✓ " + shown(Lines[I].Correction), Room {
+					C.write X + 14.0, Ty, L
+					Ty += 22.0
+				}
+				C.set_font font("Sans", 13.0)
+				for L in wrapped Lines[I].Note.copy, Room {
+					C.write X + 14.0, Ty, L
+					Ty += 19.0
+				}
+			}
+			C.part "text", "You: " + Lines[I].Latin + (Lines[I].Correction.length > 0 ? ". Put right: " + Lines[I].Correction + ". " + Lines[I].Note : ""), X, Y, BubbleW, H
+			return
+		}
+		// the companion's: its words, the elided ends faint, a tie to the next
+		C.set_font font("Sans", 18.0)
+		double Wx = 0.0
+		double Row = Ty
+		int Word = 0
+		for Pc in elision.marked shown(Lines[I].Latin) {
+			if !Pc.Word {
+				// (a gap: a space, or its comma; nothing where a tie is)
+				str Gap = Pc.Kept.trim
+				if Gap.length > 0 {
+					C.set_color P.Text
+					C.write X + 14.0 + Wx, Row, Gap
+					Wx += C.text_width Gap
+				}
+				if Wx > 0.0 {
+					Wx += C.text_width " "
+				}
+				continue
+			}
+			double Ww = C.text_width(Pc.Kept) + C.text_width(Pc.Gone)
+			if Wx > 0.0 && Wx + Ww > Room {
+				Row += 28.0
+				Wx = 0.0
+			}
+			double Wx0 = X + 14.0 + Wx
+			double Cx = Wx0
+			if Pc.GoneFirst {
+				C.set_color P.Sub
+				C.write Cx, Row, Pc.Gone
+				Cx += C.text_width Pc.Gone
+			}
+			C.set_color P.Text
+			C.write Cx, Row, Pc.Kept
+			Cx += C.text_width Pc.Kept
+			if !Pc.GoneFirst && Pc.Gone.length > 0 {
+				C.set_color P.Edge
+				C.write Cx, Row, Pc.Gone
+				Cx += C.text_width Pc.Gone
+			}
+			if Pc.Tie {
+				// (the tie: a little arc under the gap to the next word)
+				C.set_color P.Accent
+				C.set_line_width 1.5
+				C.path Cx - 2.0, Row + 22.0, 1.0, "M0 0 Q6 5 12 0"
+			}
+			add_zone Wx0, Row - 4.0, Cx - Wx0, 30.0, "word", (int)I, Word
+			Word++
+			Wx = Cx - X - 14.0
+		}
+		Ty = Row + 28.0
+		if English || Lines[I].Shown {
+			Ty += 4.0
+			C.set_font font("Sans", 14.0)
+			C.set_color P.Sub
+			for L in wrapped Lines[I].English.copy, Room {
+				C.write X + 14.0, Ty, L
+				Ty += 20.0
+			}
+		}
+		// (said again, and its English shown or hidden)
+		double By = Y + H - 32.0
+		if speech.can_speak {
+			C.set_color P.Sub
+			C.set_line_width 1.8
+			C.path X + 14.0, By + 6.0, 0.8, "M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6"
+			add_zone X + 6.0, By, 40.0, 30.0, "say", (int)I, 0
+			C.part "button", "Say it again", X + 6.0, By, 40.0, 30.0
+		}
+		if !English {
+			C.set_font font("Sans", 13.0)
+			C.set_color P.Accent
+			str E = Lines[I].Shown ? "Hide English" : "English"
+			C.write X + 56.0, By + 6.0, E
+			add_zone X + 50.0, By, C.text_width(E) + 16.0, 30.0, "english", (int)I, 0
+		}
+		C.part "text", Name + ": " + Lines[I].Latin + ((English || Lines[I].Shown) ? ". " + Lines[I].English : ""), X, Y, BubbleW, H - 32.0
+	}
+
+	// the box to write in, the microphone, and Send
+	void draw_bar double W, double Y {
+		double X = SIDE
+		bool Mic = speech.can_hear
+		double Right = 56.0 + (Mic ? 52.0 : 0.0)
+		double Bw = W - SIDE * 2.0 - Right
+		C.set_color P.Card
+		C.fill_round_rectangle X, Y, Bw, BAR_H - 8.0, 20.0
+		C.set_color Typing ? P.Accent.copy : P.Edge.copy
+		C.set_line_width 1.5
+		C.round_rectangle X + 0.75, Y + 0.75, Bw - 1.5, BAR_H - 9.5, 20.0
+		C.set_font font("Sans", 17.0)
+		if Writing.Text.length == 0 {
+			C.set_color P.Sub
+			C.write X + 16.0, Y + 17.0, Listening ? "Listening…" : "Write in Latin…"
+		}
+		C.set_color P.Text
+		Writing.draw C, X + 16.0, Y + 8.0, Bw - 28.0, BAR_H - 24.0, Typing
+		add_zone X, Y, Bw, BAR_H - 8.0, "box", 0, 0
+		int Part = C.part "entry", "Your message", X, Y, Bw, BAR_H - 8.0
+		C.part_detail Part, Writing.Text.length > 0 ? Writing.Text : "nothing typed"
+		double Bx = X + Bw + 8.0
+		if Mic {
+			C.set_color Listening ? P.Danger.copy : P.Edge.copy
+			C.fill_circle Bx + 22.0, Y + (BAR_H - 8.0) / 2.0, 22.0
+			C.set_color Listening ? P.OnAccent.copy : P.Text.copy
+			C.set_line_width 2.0
+			C.path Bx + 12.0, Y + 18.0, 0.85, "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3"
+			add_zone Bx, Y, 44.0, BAR_H - 8.0, "listen", 0, 0
+			C.part "button", Listening ? "Listening" : "Say it in Latin", Bx, Y, 44.0, BAR_H - 8.0
+			Bx += 52.0
+		}
+		bool Can = Writing.Text.trim.length > 0 && !Thinking
+		C.set_color Can ? P.Accent.copy : P.Edge.copy
+		C.fill_circle Bx + 24.0, Y + (BAR_H - 8.0) / 2.0, 24.0
+		C.set_color Can ? P.OnAccent.copy : P.Sub.copy
+		C.set_line_width 2.2
+		C.path Bx + 12.0, Y + 16.0, 1.0, "M5 12h14 M13 6l6 6-6 6"
+		add_zone Bx, Y, 48.0, BAR_H - 8.0, "send", 0, 0
+		C.part "button", "Send", Bx, Y, 48.0, BAR_H - 8.0
+	}
+
+	// a word tapped: its dictionary form, meaning and form
+	void draw_card double W, double H {
+		if CardLine >= (int)Lines.length {
+			CardLine = -1
+			return
+		}
+		gloss G = word_of CardLine, CardWord
+		C.set_color P.Shade
+		C.fill_rectangle 0.0, 0.0, W, H
+		add_zone 0.0, 0.0, W, H, "away", 0, 0
+		double Cw = W - SIDE * 4.0 > 420.0 ? 420.0 : W - SIDE * 4.0
+		double X = (W - Cw) / 2.0
+		double Y = H * 0.3
+		double Ch = 150.0
+		C.set_color P.Card
+		C.fill_round_rectangle X, Y, Cw, Ch, 22.0
+		add_zone X, Y, Cw, Ch, "card", 0, 0
+		C.set_font font("Sans Bold", 24.0)
+		C.set_color P.Text
+		C.write X + 20.0, Y + 18.0, shown(G.Form.length > 0 ? G.Form : "?")
+		C.set_font font("Sans", 16.0)
+		C.set_color P.Accent
+		str Lemma = shown G.Lemma
+		C.write X + 20.0, Y + 56.0, look.fitted(C, Lemma, Cw - 40.0)
+		C.set_color P.Text
+		C.write X + 20.0, Y + 82.0, look.fitted(C, G.Meaning, Cw - 40.0)
+		C.set_font font("Sans", 14.0)
+		C.set_color P.Sub
+		C.write X + 20.0, Y + 110.0, look.fitted(C, G.Grammar, Cw - 40.0)
+		C.part "text", G.Form + ": " + G.Lemma + ", " + G.Meaning + ", " + G.Grammar, X, Y, Cw, Ch
+	}
+
+	// the Nth word of line I, as the companion glossed it (matched by its
+	// letters, the Nth of those it gave if they don't match)
+	gloss word_of int I, int N const {
+		gloss None
+		int K = 0
+		str Form = ""
+		for Pc in elision.marked Lines[I].Latin {
+			if Pc.Word {
+				if K == N {
+					Form = (Pc.GoneFirst ? Pc.Gone + Pc.Kept : Pc.Kept + Pc.Gone)
+				}
+				K++
+			}
+		}
+		str Plain = elision.unmarked(Form).lower
+		for G in Lines[I].Words {
+			if elision.unmarked(G.Form).lower == Plain {
+				return G.copy
+			}
+		}
+		if N < (int)Lines[I].Words.length {
+			return Lines[I].Words[N].copy
+		}
+		None.Form = Form.copy
+		return None
+	}
+
+	// ---- the settings
+
+	void draw_settings double W, double H {
+		C.set_color P.Shade
+		C.fill_rectangle 0.0, 0.0, W, H
+		add_zone 0.0, 0.0, W, H, "settings away", 0, 0
+		double Cw = W - SIDE * 2.0 > 460.0 ? 460.0 : W - SIDE * 2.0
+		double X = W - SIDE - Cw
+		double Y = TOP + 56.0
+		list str Words
+		list str Values
+		list str Whats
+		Words.add "Who answers"
+		Values.add Backend == "ollama" ? "Your own (Ollama)" : (Backend == "pretend" ? "Pretend" : "Gemini")
+		Whats.add "backend"
+		if Backend == "gemini" {
+			Words.add "Gemini's key"
+			Values.add gemini_key .length > 0 ? "Kept ✓" : "Paste it here"
+			Whats.add "key"
+		} else if Backend == "ollama" {
+			Words.add "Ollama's address"
+			Values.add Address.copy
+			Whats.add "address"
+		}
+		Words.add "Model"
+		Values.add Model.copy
+		Whats.add "model"
+		Words.add "Your level"
+		Values.add Level == "a beginner" ? "Beginning" : (Level == "an intermediate learner" ? "Getting there" : "Fluent")
+		Whats.add "level"
+		Words.add "Companion's name"
+		Values.add shown(Name)
+		Whats.add "name"
+		Words.add "English under the Latin"
+		Values.add English ? "Shown" : "On a tap"
+		Whats.add "english"
+		Words.add "Long marks (ā ē ī ō ū)"
+		Values.add Macrons ? "Shown" : "Hidden"
+		Whats.add "macrons"
+		if speech.can_speak {
+			Words.add "Replies said aloud"
+			Values.add Aloud ? "Yes" : "No"
+			Whats.add "aloud"
+			Words.add "The voice's speed"
+			Values.add Rate <= 120 ? "Slow" : (Rate <= 150 ? "Gentle" : "Natural")
+			Whats.add "rate"
+		}
+		Words.add "Colours"
+		Values.add Theme == "light" ? "Light" : (Theme == "desktop" ? "The desktop's" : "Dark")
+		Whats.add "theme"
+		Words.add "A new conversation"
+		Values.add ""
+		Whats.add "new"
+		double Rh = Phone ? 60.0 : 50.0
+		double Ch = 16.0 + (double)Words.length * Rh
+		C.set_color P.Card
+		C.fill_round_rectangle X, Y, Cw, Ch, 22.0
+		add_zone X, Y, Cw, Ch, "settings card", 0, 0
+		for i in Words.length {
+			double Ry = Y + 8.0 + (double)i * Rh
+			bool Here = Editing.length > 0 && Editing == Whats[i]
+			C.set_font font("Sans", 15.0)
+			C.set_color Whats[i] == "new" ? P.Accent.copy : P.Text.copy
+			C.write X + 18.0, Ry + Rh / 2.0 - 10.0, Words[i]
+			double Vx = X + Cw * 0.52
+			double Vw = Cw * 0.48 - 18.0
+			if Here {
+				C.set_color P.Field
+				C.fill_round_rectangle Vx, Ry + 6.0, Vw, Rh - 12.0, 10.0
+				C.set_color P.Text
+				Field.draw C, Vx + 8.0, Ry + 8.0, Vw - 16.0, Rh - 16.0, true
+			} else {
+				C.set_color P.Sub
+				str V = look.fitted C, Values[i], Vw
+				C.write X + Cw - 18.0 - C.text_width(V), Ry + Rh / 2.0 - 10.0, V
+			}
+			add_zone X, Ry, Cw, Rh, "setting", (int)i, 0
+			int Part = C.part "menu item", Words[i], X, Ry, Cw, Rh
+			if Values[i].length > 0 {
+				C.part_detail Part, Values[i]
+			}
+		}
+		// (what each row is, for the tap)
+		SettingWhats = Whats.copy
+	}
+
+	list str SettingWhats
+
+	void setting_chosen const str &What {
+		if Editing.length > 0 && Editing != What {
+			finish_editing
+		}
+		if What == "backend" {
+			Backend = Backend == "gemini" ? "ollama" : "gemini"
+			Model = Backend == "gemini" ? "gemini-3.8-flash" : "llama3.2"
+			keep_setting "answering", Backend.copy
+			keep_setting "model", Model.copy
+		} else if What == "key" || What == "address" || What == "model" || What == "name" {
+			Editing = What.copy
+			Field.Secret = What == "key"
+			Field.set What == "key" ? "" : (What == "address" ? Address.copy : (What == "model" ? Model.copy : Name.copy))
+			Field.choose_all
+			set_typing true
+		} else if What == "level" {
+			Level = Level == "a beginner" ? "an intermediate learner" : (Level == "an intermediate learner" ? "fluent" : "a beginner")
+			keep_setting "level", Level.copy
+		} else if What == "english" {
+			English = !English
+			keep_setting "english", English ? "yes" : "no"
+		} else if What == "macrons" {
+			Macrons = !Macrons
+			keep_setting "long_marks", Macrons ? "yes" : "no"
+		} else if What == "aloud" {
+			Aloud = !Aloud
+			keep_setting "aloud", Aloud ? "yes" : "no"
+		} else if What == "rate" {
+			Rate = Rate <= 120 ? 150 : (Rate <= 150 ? 175 : 120)
+			keep_setting "rate", Rate.text
+		} else if What == "theme" {
+			Theme = Theme == "dark" ? "light" : (Theme == "light" ? "desktop" : "dark")
+			P = palette_for Theme
+			keep_setting "theme", Theme.copy
+		} else if What == "new" {
+			Lines.clear
+			keep_talk
+			SettingsOpen = false
+			Scroll = 0.0
+			ask_brain
+		}
+		tell "setting " + What
+	}
+
+	// a setting typed: kept
+	void finish_editing {
+		str V = Field.Text.trim
+		if Editing == "key" && V.length > 0 {
+			keep_gemini_key V
+			Problem = ""
+			tell "key kept"
+		} else if Editing == "address" && V.length > 0 {
+			Address = V.copy
+			keep_setting "ollama", Address.copy
+		} else if Editing == "model" && V.length > 0 {
+			Model = V.copy
+			keep_setting "model", Model.copy
+		} else if Editing == "name" && V.length > 0 {
+			Name = V.copy
+			keep_setting "name", Name.copy
+		}
+		Editing = ""
+		Field.set ""
+		set_typing false
+	}
+
+	// ---- touching, clicking and typing
+
+	void clicked {
+		int Z = zone_at((double)C.mouse_x, (double)C.mouse_y)
+		if Z < 0 {
+			return
+		}
+		zone Hit = Zones[Z].copy
+		tell "tap " + Hit.What + " " + Hit.N.text + " " + Hit.M.text
+		if SettingsOpen {
+			if Hit.What == "settings away" {
+				if Editing.length > 0 {
+					finish_editing
+				}
+				SettingsOpen = false
+			} else if Hit.What == "setting" && Hit.N < (int)SettingWhats.length {
+				str What = SettingWhats[Hit.N].copy
+				if Editing == What {
+					Field.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
+				} else {
+					setting_chosen What
+				}
+			}
+			C.redraw
+			return
+		}
+		if CardLine >= 0 {
+			CardLine = -1
+			C.redraw
+			return
+		}
+		if Hit.What == "settings" {
+			SettingsOpen = true
+		} else if Hit.What == "send" {
+			send
+		} else if Hit.What == "listen" {
+			listen
+		} else if Hit.What == "box" {
+			set_typing true
+			Writing.press (double)C.mouse_x, (double)C.mouse_y, C.clicks
+		} else if Hit.What == "say" {
+			say_line Hit.N
+		} else if Hit.What == "english" {
+			Lines[Hit.N].Shown = !Lines[Hit.N].Shown
+		} else if Hit.What == "word" {
+			CardLine = Hit.N
+			CardWord = Hit.M
+			gloss G = word_of Hit.N, Hit.M
+			if G.Lemma.length > 0 {
+				Known.asked G.Lemma, G.Meaning
+				Known.keep
+			}
+			tell "word " + G.Form + ": " + G.Lemma + ", " + G.Meaning
+		}
+		C.redraw
+	}
+
+	void panned {
+		scroll_by C.pan_dy
+	}
+
+	void wheeled {
+		scroll_by C.wheel_steps * 60.0
+	}
+
+	void scroll_by double Dy {
+		Scroll += Dy
+		Scroll = Scroll < 0.0 ? 0.0 : (Scroll > MostScroll ? MostScroll : Scroll)
+		C.redraw
+	}
+
+	// the box being typed into: the message's, or a setting's
+	void type_in const str &Text {
+		if Editing.length > 0 {
+			Field.insert Text.replace("\n", "")
+		} else {
+			Writing.insert Text.replace("\n", " ")
+		}
+		C.redraw
+	}
+
+	void typed_text_in {
+		str T = typed_text
+		if !Typing && !SettingsOpen {
+			set_typing true
+		}
+		type_in T
+	}
+
+	bool one_character const str &K const {
+		if K.length == 0 {
+			return false
+		}
+		if ((int)K[0] & 255) >= 128 {
+			return true
+		}
+		return K.length == 1
+	}
+
+	void keyed {
+		str K = key
+		if K == "escape" {
+			if Editing.length > 0 {
+				Editing = ""
+				Field.set ""
+				set_typing false
+			} else if SettingsOpen {
+				SettingsOpen = false
+			} else if CardLine >= 0 {
+				CardLine = -1
+			} else if Typing {
+				set_typing false
+			}
+			C.redraw
+			return
+		}
+		if K == "enter" {
+			if Editing.length > 0 {
+				finish_editing
+			} else {
+				send
+			}
+			C.redraw
+			return
+		}
+		if K == "space" {
+			type_in " "
+			return
+		}
+		if K == "ctrl+v" {
+			type_in gui.clipboard
+			return
+		}
+		if Phone && one_character(K) {
+			if !Typing && !SettingsOpen {
+				set_typing true
+			}
+			type_in K
+			return
+		}
+		bool Done = Editing.length > 0 ? Field.key(K) : Writing.key(K)
+		if Done {
+			C.redraw
+		}
+	}
+
+	// (the thinking dots: moving)
+	void tick {
+		if Thinking || Listening {
+			C.redraw
+		}
+	}
+}
+
+int main {
+	cabtalk T
+	T.run
+	return 0
+}

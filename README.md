@@ -1,0 +1,73 @@
+# Cabtalk
+
+A Latin conversation companion, in Cabpatch's look, written in
+[Cabby](https://github.com/cabby-lang/cabby). Talk with it in Latin about
+anything — your day, music, books, Rome — and it answers in Latin,
+keeping mostly to the words you know, bringing in a few new ones, and
+bringing back the ones you've had to ask about. Ancient Greek and Old
+English are to come.
+
+By Thomas Paul Whalan.
+
+## What it does
+
+- **Restored classical pronunciation.** The companion writes with long
+  marks (ā ē ī ō ū), and its lines are said aloud in restored classical
+  Latin (espeak-ng's Latin voice: *c* as k, *v* as w, *ae* as ai, long
+  vowels long).
+- **Elision, as it's spoken.** A word ending in a vowel, a diphthong or a
+  vowel and *m*, before a word beginning with a vowel or *h*, runs on into
+  it: *multum ille et terrīs* is said *mult'ill'et terrīs*. What's elided
+  is shown faint, with a tie (‿) to the next word, and the voice says it
+  run on, so you get used to seeing it and hearing it. Before *est* and
+  *es* it's their *e* that goes (*bonum est*, *bonumst*). Not after an
+  interjection (*ō*, *heu*), nor across a full stop or question.
+- **Your Latin, put right.** Write (or say) a line in Latin; if it needed
+  it, the companion's version of it shows under it, with a sentence on
+  why, and it still answers what you meant. Write in English, or ask how
+  to say something, and it helps you say it in Latin.
+- **Each word explained.** Tap a word of the companion's: its dictionary
+  form, its meaning, and its form (*acc. sg. masc.*). The English of each
+  line shows under it, or (in ⋯) only when you tap.
+- **What you know, kept.** Every word that comes up is kept here
+  (`known.tsv`), with how often you've met it, used it and asked about
+  it, whoever's answering; the companion's told which you know and which
+  to bring back. The conversation's kept too, so it carries on next time.
+- **Your voice.** With whisper.cpp and a model that knows Latin (`small`
+  or bigger), the microphone hears what you say in Latin and puts it in
+  the box to send.
+
+## Who answers
+
+Tap **⋯**, then **Who answers**:
+
+- **Gemini**, Google's, on its free tier: paste your key in **Gemini's
+  key** (it's kept in your keyring, or a file only you can read). Make
+  the key in Google AI Studio (aistudio.google.com: Dashboard → Projects,
+  import or create one, then API Keys → Create API key). Don't add a
+  billing account and it stays free. On the free tier Google may use what
+  you send to improve its products, so keep private things out of it.
+- **Your own**, a model on your computer or server with
+  [Ollama](https://ollama.com): its address (`http://localhost:11434`) and
+  the model's name. Free and private; smaller models make more mistakes
+  in Latin.
+
+Whichever answers, it's asked the same way and answers in the same form,
+so what you know stays here and carries over if you swap.
+
+## Building
+
+Needs Cabby 1.128.0 or newer. To hear its lines: espeak-ng (`espeak-ng`
+on Debian and Arch). To speak to it: whisper.cpp, with a model (Cabby's
+speech library says how).
+
+```sh
+make            # cabtalk
+make test       # its tests
+sudo make install
+make apk        # cabtalk.apk, for Android (no voice there yet)
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

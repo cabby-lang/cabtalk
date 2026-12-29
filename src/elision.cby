@@ -1,0 +1,245 @@
+// elision.cby -- Latin's elision, as Latin is spoken (restored classical
+// pronunciation): a word ending in a vowel, a diphthong or a vowel and m,
+// before a word beginning with a vowel (or h and a vowel), loses that end,
+// and runs on into the next: "multum ille" is said "mult'ille", "atque
+// hīc" "atqu'hīc". Before est and es, it's the e of est that goes
+// instead: "bonum est" is "bonumst". Not after an interjection (ō, heu,
+// ā), nor across a full stop, question or exclamation.
+//
+// Words are shown with what's elided faint and a tie to the next
+// (elision.marked), and said as they run on (elision.spoken).
+
+// a piece of what's shown: a word's kept part, what's elided of it (or
+// of est), and whether it ties on to the next; or what's between words
+// (spaces, a comma), with Word false
+struct elision.piece {
+	str Kept
+	str Gone          // (elided: drawn faint, not said)
+	bool GoneFirst    // (est's e: gone before what's kept)
+	bool Tie          // (runs on into the next word)
+	bool Word
+}
+
+// a letter, without its long mark, lower case ("ā" is "a")
+str elision_plain const str &Letter {
+	str L = Letter.lower
+	if L == "ā" || L == "Ā" {
+		return "a"
+	} else if L == "ē" || L == "Ē" {
+		return "e"
+	} else if L == "ī" || L == "Ī" {
+		return "i"
+	} else if L == "ō" || L == "Ō" {
+		return "o"
+	} else if L == "ū" || L == "Ū" {
+		return "u"
+	} else if L == "ȳ" || L == "Ȳ" {
+		return "y"
+	}
+	return L
+}
+
+// a word's letters, each a string of its own (ā is two bytes)
+list str elision_letters const str &Word {
+	list str Out
+	long I = 0
+	while I < Word.length {
+		long N = 1
+		while I + N < Word.length && ((int)Word[I + N] & 192) == 128 {
+			N++
+		}
+		Out.add Word[I to I + N - 1]
+		I += N
+	}
+	return Out
+}
+
+bool elision_vowel const str &Plain {
+	return Plain == "a" || Plain == "e" || Plain == "i" || Plain == "o" || Plain == "u" || Plain == "y"
+}
+
+bool elision_is_letter const str &L {
+	if ((int)L[0] & 255) >= 128 {
+		return true   // (a long vowel, or another letter past ASCII)
+	}
+	return L.lower != L.upper
+}
+
+// how many of Word's last letters are elided before a vowel (0: none)
+long elision_end const list str &Letters {
+	long N = Letters.length
+	if N == 0 {
+		return 0
+	}
+	str Last = elision_plain Letters[N - 1]
+	// (a vowel and m: both)
+	if Last == "m" && N >= 2 && elision_vowel(elision_plain(Letters[N - 2])) {
+		return 2
+	}
+	if !elision_vowel(Last) {
+		return 0
+	}
+	// (a diphthong: ae, oe, au, both its vowels)
+	if N >= 2 {
+		str Before = elision_plain Letters[N - 2]
+		if (Before == "a" && Last == "e") || (Before == "o" && Last == "e") || (Before == "a" && Last == "u") {
+			// (but not -ue of -que, where the u's a consonant's)
+			if !(Before == "a" && Last == "u" && N >= 3 && elision_plain(Letters[N - 3]) == "q") {
+				return 2
+			}
+		}
+	}
+	return 1
+}
+
+// whether Word begins with a vowel, as it's said: h before it is nothing;
+// i or u then a vowel (iam, iactātus, uir) is a consonant, as are j and v
+bool elision_starts_vowel const list str &Letters {
+	if Letters.length == 0 {
+		return false
+	}
+	long I = 0
+	if elision_plain(Letters[0]) == "h" {
+		I = 1
+	}
+	if I >= Letters.length {
+		return false
+	}
+	str First = elision_plain Letters[I]
+	if !elision_vowel(First) {
+		return false
+	}
+	if (First == "i" || First == "u") && I + 1 < Letters.length && elision_vowel(elision_plain(Letters[I + 1])) {
+		// (but "ui" can't begin a word with a consonant u... "ui" is
+		// vī, a consonant still; and "eu", "au" begin with a vowel)
+		return false
+	}
+	return true
+}
+
+bool elision_interjection const str &Word {
+	str W = ""
+	for L in elision_letters Word {
+		W += elision_plain L
+	}
+	return W == "o" || W == "a" || W == "heu" || W == "eheu" || W == "ah" || W == "io" || W == "ei" || W == "vae"
+}
+
+// Text cut into words and what's between, each word with what of it is
+// elided, and its tie to the next
+list elision.piece elision.marked const str &Text {
+	// words and the gaps between
+	list elision.piece Pieces
+	str Now = ""
+	bool InWord = false
+	for L in elision_letters Text {
+		bool Letter = elision_is_letter L
+		if Letter != InWord && Now.length > 0 {
+			elision.piece P
+			P.Kept = Now.copy
+			P.Word = InWord
+			Pieces.add P
+			Now = ""
+		}
+		InWord = Letter
+		Now += L
+	}
+	if Now.length > 0 {
+		elision.piece P
+		P.Kept = Now.copy
+		P.Word = InWord
+		Pieces.add P
+	}
+	// each word and the next: elided, if the gap between lets it
+	for long I = 0; I + 2 < Pieces.length; I++ {
+		if !Pieces[I].Word || !Pieces[I + 2].Word || Pieces[I + 1].Word {
+			continue
+		}
+		str Gap = Pieces[I + 1].Kept.copy
+		if Gap.contains(".") || Gap.contains("?") || Gap.contains("!") || Gap.contains(";") || Gap.contains(":") || Gap.contains("\n") {
+			continue
+		}
+		str Word = Pieces[I].Kept.copy
+		str Next = Pieces[I + 2].Kept.copy
+		if elision_interjection Word {
+			continue
+		}
+		list str A = elision_letters Word
+		list str B = elision_letters Next
+		long Ends = elision_end A
+		if Ends == 0 || !elision_starts_vowel(B) {
+			continue
+		}
+		str NextPlain = Next.lower
+		if NextPlain == "est" || NextPlain == "es" {
+			// (est's e goes, not the word's end: bonum est, bonumst)
+			Pieces[I].Tie = true
+			Pieces[I + 2].Gone = Next[0 to 0]
+			Pieces[I + 2].Kept = Next[1 to]
+			Pieces[I + 2].GoneFirst = true
+			continue
+		}
+		// (a word of one vowel alone, "ā", "ē": all of it goes)
+		long Cut = 0
+		for long K = 0; K < A.length - Ends; K++ {
+			Cut += A[K].length
+		}
+		Pieces[I].Gone = Word[Cut to]
+		Pieces[I].Kept = Cut > 0 ? Word[0 to Cut - 1] : ""
+		Pieces[I].Tie = true
+	}
+	return Pieces
+}
+
+// Text as it's said: each elided end left out, and the word run on into
+// the next (for a voice to say)
+str elision.spoken const str &Text {
+	str Out = ""
+	bool Joining = false
+	for P in elision.marked Text {
+		if !P.Word {
+			if !Joining {
+				Out += P.Kept
+			}
+			continue
+		}
+		Out += P.Kept
+		Joining = P.Tie
+	}
+	return Out
+}
+
+// Text as it's shown with the elisions marked in plain text: what's
+// elided in parentheses, and a tie (‿) to the next word
+str elision.shown const str &Text {
+	str Out = ""
+	bool Joining = false
+	for P in elision.marked Text {
+		if !P.Word {
+			Out += Joining ? "‿" : P.Kept
+			continue
+		}
+		if P.GoneFirst {
+			Out += "(" + P.Gone + ")" + P.Kept
+		} else {
+			Out += P.Kept + (P.Gone.length > 0 ? "(" + P.Gone + ")" : "")
+		}
+		Joining = P.Tie
+	}
+	return Out
+}
+
+// Text without its long marks ("Rōma" "Roma"), for those who'd rather not see them
+str elision.unmarked const str &Text {
+	str Out = ""
+	for L in elision_letters Text {
+		str P = elision_plain L
+		bool Upper = L != L.lower || L == "Ā" || L == "Ē" || L == "Ī" || L == "Ō" || L == "Ū"
+		if P != L.lower && P.length == 1 {
+			Out += Upper ? P.upper : P
+		} else {
+			Out += L
+		}
+	}
+	return Out
+}

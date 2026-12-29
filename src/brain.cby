@@ -1,0 +1,215 @@
+// brain.cby -- the companion's side of the conversation: who answers,
+// swapped in the settings. Gemini (Google's, its free tier, with a key of
+// yours), a model on your own computer or server (Ollama's), or a pretend
+// one for the tests ($CABTALK_PRETEND: a file of replies, one a line).
+// Whichever it is, it's asked the same way and answers the same way: a
+// reply in Latin (with long marks), its English, your last message put
+// right if it needed it, and each of its words with its dictionary form
+// and meaning, so what you know can be kept here, whoever answers.
+//
+// A thinker does the asking on a thread of its own, so the window keeps
+// going while it waits.
+
+use threads
+use networks
+use json
+use files
+use shell
+
+// the companion's instructions: who it is, how it talks, and the JSON it answers in
+str brain_instructions const str &Name, const str &Level {
+	str S = "You are " + Name + ", a warm, curious companion who chats with the learner only in Latin: an everyday conversation, as between friends, in classical Latin. "
+	S += "Write Latin with macrons on every long vowel (ā ē ī ō ū ȳ), because it is spoken aloud in restored classical pronunciation. Use v for consonantal u and i for consonantal i. "
+	S += "The learner is " + Level + ". Use mostly words the learner knows (listed with each message); bring in at most two or three new words in a reply, and make their meaning clear from what is around them. "
+	S += "Keep each reply short, one to three sentences, and usually end with a question to keep the conversation going. Talk about the learner's life, the day, music, books, Rome, whatever comes up; follow the learner's lead. "
+	S += "If the learner writes in English, or asks how to say something, help them say it in Latin, still answering in Latin. "
+	S += "If the learner's Latin has mistakes, still answer what they meant, and also give their message put right, with one short sentence in English saying why. Do not correct small matters of style, and never correct missing macrons. "
+	S += "Answer only with JSON, in exactly this form: {\"latin\": your reply in Latin, \"english\": a natural English translation of your reply, "
+	S += "\"correction\": the learner's last message put right in Latin, or \"\" if it was right or wasn't Latin, \"note\": the short English explanation of the correction, or \"\", "
+	S += "\"words\": [one entry for each word of your reply, in order: {\"form\": the word as written in your reply, \"lemma\": its dictionary form with macrons, \"meaning\": a short English meaning, \"grammar\": its form, briefly, such as \"acc. sg. masc.\" or \"3rd sg. pres. act.\"}], "
+	S += "\"learner_words\": [the dictionary forms, with macrons, of the Latin words the learner used rightly]}"
+	return S
+}
+
+// what's sent with each of your messages: the words to keep to, and those to bring back
+str brain_knowing const list str &Known, const list str &Back {
+	str S = ""
+	if Known.length > 0 {
+		S += "[Words the learner knows: " + Known.join(", ") + ".]\n"
+	} else {
+		S += "[The learner is only beginning: use the simplest words.]\n"
+	}
+	if Back.length > 0 {
+		S += "[Words to bring back into the conversation naturally, if they fit: " + Back.join(", ") + ".]\n"
+	}
+	return S
+}
+
+object thinker : threads.worker {
+	// what it's given
+	str Backend = "gemini"       // "gemini", "ollama" or "pretend"
+	str Key                      // Gemini's key
+	str Model = "gemini-3.8-flash"
+	str Address = "http://localhost:11434"   // Ollama's
+	str Instructions
+	json Turns                   // the conversation so far: {"role": "user" or "model", "text": ...}
+	long Turn                    // (the pretend one's: which reply)
+	// what it works out
+	bool Ok
+	str Problem                  // what went wrong, in words to show
+	str Answer                   // the reply's JSON (as text: moved between threads)
+
+	void work {
+		Ok = false
+		Problem = ""
+		Answer = ""
+		str Text = ""
+		if Backend == "pretend" {
+			Text = pretend
+		} else if Backend == "ollama" {
+			Text = ask_ollama
+		} else {
+			Text = ask_gemini
+		}
+		if Text.length == 0 {
+			if Problem.length == 0 {
+				Problem = "No answer came"
+			}
+			return
+		}
+		// (its JSON, perhaps inside ``` marks)
+		str J = Text.trim
+		long From = J.find "{"
+		long To = -1
+		for long I = 0; I < J.length; I++ {
+			if J[I] == '}' {
+				To = I
+			}
+		}
+		if From < 0 || To <= From {
+			Problem = "The answer wasn't in the form asked for"
+			return
+		}
+		J = J[From to To]
+		if !json.can_read(J) || !json.read(J)["latin"].is_str {
+			Problem = "The answer wasn't in the form asked for"
+			return
+		}
+		Answer = J.copy
+		Ok = true
+	}
+
+	str pretend {
+		str Path = shell.get "CABTALK_PRETEND"
+		if !files.exists(Path) {
+			Problem = "No pretend replies"
+			return ""
+		}
+		list str Lines = files.read(Path).trim.split "\n"
+		if Lines.length == 0 {
+			return ""
+		}
+		long I = Turn < Lines.length ? Turn : Lines.length - 1
+		return Lines[I].copy
+	}
+
+	str ask_gemini {
+		if Key.length == 0 {
+			Problem = "Gemini needs your key: tap ⋯, then Gemini's key"
+			return ""
+		}
+		json Body = json.lookup
+		json Sys = json.lookup
+		json SysParts = json.list
+		json SysText = json.lookup
+		SysText["text"] = Instructions.copy
+		SysParts.add SysText
+		Sys["parts"] = SysParts
+		Body["systemInstruction"] = Sys
+		json Contents = json.list
+		for T in Turns {
+			json C = json.lookup
+			C["role"] = T["role"].str
+			json Parts = json.list
+			json P = json.lookup
+			P["text"] = T["text"].str
+			Parts.add P
+			C["parts"] = Parts
+			Contents.add C
+		}
+		Body["contents"] = Contents
+		json Config = json.lookup
+		Config["responseMimeType"] = "application/json"
+		Config["temperature"] = 0.8
+		Body["generationConfig"] = Config
+		// ($CABTALK_GEMINI: another address for it, a pretend one's, for the tests)
+		str Base = shell.has("CABTALK_GEMINI") ? shell.get("CABTALK_GEMINI") : "https://generativelanguage.googleapis.com"
+		networks.request R = networks.request_to Base + "/v1beta/models/" + Model + ":generateContent"
+		R.set_method "POST"
+		R.set_header "x-goog-api-key", Key
+		R.set_json Body
+		R.set_timeout 60
+		int Status = R.send
+		if Status == 0 {
+			Problem = "Gemini couldn't be reached: " + R.error
+			return ""
+		}
+		if Status == 429 {
+			Problem = "Gemini's free allowance is used up for now: try again in a minute (or tomorrow)"
+			return ""
+		}
+		if Status == 400 || Status == 401 || Status == 403 {
+			Problem = "Gemini didn't take the key (" + Status.text + "): check it in ⋯"
+			return ""
+		}
+		if !R.worked {
+			Problem = "Gemini said " + Status.text
+			return ""
+		}
+		str A = R.answer
+		if !json.can_read(A) {
+			Problem = "Gemini's answer couldn't be read"
+			return ""
+		}
+		json Got = json.read A
+		json Parts = Got["candidates"][0]["content"]["parts"]
+		if Parts.is_missing || !Parts.is_list || Parts.length == 0 {
+			Problem = "Gemini gave no reply"
+			return ""
+		}
+		return Parts[0]["text"].str_or ""
+	}
+
+	str ask_ollama {
+		json Body = json.lookup
+		Body["model"] = Model.copy
+		Body["stream"] = false
+		Body["format"] = "json"
+		json Messages = json.list
+		json S = json.lookup
+		S["role"] = "system"
+		S["content"] = Instructions.copy
+		Messages.add S
+		for T in Turns {
+			json M = json.lookup
+			M["role"] = T["role"].str == "model" ? "assistant" : "user"
+			M["content"] = T["text"].str
+			Messages.add M
+		}
+		Body["messages"] = Messages
+		networks.request R = networks.request_to Address + "/api/chat"
+		R.set_method "POST"
+		R.set_json Body
+		R.set_timeout 300
+		int Status = R.send
+		if !R.worked {
+			Problem = Status == 0 ? "Ollama couldn't be reached at " + Address : "Ollama said " + Status.text
+			return ""
+		}
+		str A = R.answer
+		if !json.can_read(A) {
+			return ""
+		}
+		return json.read(A)["message"]["content"].str_or ""
+	}
+}
