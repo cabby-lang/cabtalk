@@ -56,8 +56,8 @@ is heard by Gemini, with your key.
 The switch at the top: **Classroom** is the Latin with all its help (its
 English, each word's meaning and form, your Latin put right, what you
 know kept); **Playground** is just the Latin, quicker to come: Gemini has
-far less to write, it's asked of a light model (Flash-Lite, ⋯
-**Playground's model**) thinking least, with only the last few lines,
+far less to write, it thinks only briefly (⋯ **Playground's model** to choose
+another),
 with no help, for when you want to talk and keep going. Either way it's said aloud with its elisions.
 
 ## Who answers

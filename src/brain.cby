@@ -21,10 +21,19 @@ use time
 // the companion's instructions: who it is, how it talks, and the JSON it answers in
 // (the playground's: just the Latin, quick, with no help; its answer only
 // {"latin": ...})
+// (how a good conversation goes: both kinds' instructions)
+str brain_talking {
+	str S = "Above all, answer what the learner has just said: respond to what they meant first, then take the conversation on a step. "
+	S += "Never repeat a sentence or a question you've already said in this conversation; vary your words, and bring in something new (a thought, a small story, an opinion, a question about something else). Ask at most one question at a time. "
+	S += "If you can't make out what the learner said, or it doesn't make sense, don't guess or pretend: say so kindly in simple Latin and ask them to say it again (\"Nōn intellēxī: iterum dīc, quaesō.\"). "
+	return S
+}
+
 str brain_playground const str &Name, const str &Level {
 	str S = "You are " + Name + ", a warm, curious companion who chats with the learner only in Latin: an everyday conversation, as between friends, in classical Latin. "
 	S += "Write Latin with macrons on every long vowel (ā ē ī ō ū ȳ), because it is spoken aloud in restored classical pronunciation. Use v for consonantal u and i for consonantal i. "
-	S += "The learner is " + Level + ". Use mostly words the learner knows (listed with each message). Keep each reply short, one to three sentences, and usually end with a question. "
+	S += "The learner is " + Level + ". Prefer simple, common words, especially those the learner knows (listed with each message), but use whatever the conversation needs. Keep each reply short, one to three sentences. "
+	S += brain_talking 
 	S += "Don't correct the learner or explain anything: just talk, naturally, answering what they meant. "
 	S += "Answer only with JSON: {\"latin\": your reply in Latin}"
 	return S
@@ -32,14 +41,17 @@ str brain_playground const str &Name, const str &Level {
 
 // (said with a recording: what to do with it)
 str brain_heard_note {
-	return "[The learner said their message aloud: it's the recording. Write exactly what they said, in Latin with macrons, as \"heard\", then answer it as usual.]\n"
+	str S = "[The learner said their message aloud: it's the recording. They speak Latin in restored classical pronunciation: c and g always hard, v as English w, ae as in \"eye\", long vowels held longer, and words that elide run together (\"multum ille\" sounds like \"multille\"). "
+	S += "Write exactly the Latin words they said, separately and with macrons, as \"heard\"; if part was unclear, write your best guess of it. Then answer what they said, as usual. If you really couldn't make it out, say so in Latin and ask them to say it again.]\n"
+	return S
 }
 
 str brain_instructions const str &Name, const str &Level {
 	str S = "You are " + Name + ", a warm, curious companion who chats with the learner only in Latin: an everyday conversation, as between friends, in classical Latin. "
 	S += "Write Latin with macrons on every long vowel (ā ē ī ō ū ȳ), because it is spoken aloud in restored classical pronunciation. Use v for consonantal u and i for consonantal i. "
-	S += "The learner is " + Level + ". Use mostly words the learner knows (listed with each message); bring in at most two or three new words in a reply, and make their meaning clear from what is around them. "
-	S += "Keep each reply short, one to three sentences, and usually end with a question to keep the conversation going. Talk about the learner's life, the day, music, books, Rome, whatever comes up; follow the learner's lead. "
+	S += "The learner is " + Level + ". Prefer simple, common words, especially those the learner knows (listed with each message); bring in at most two or three new words in a reply, and make their meaning clear from what is around them. "
+	S += "Keep each reply short, one to three sentences. Talk about the learner's life, the day, music, books, Rome, whatever comes up; follow the learner's lead. "
+	S += brain_talking 
 	S += "If the learner writes in English, or asks how to say something, help them say it in Latin, still answering in Latin. "
 	S += "If the learner's Latin has mistakes, still answer what they meant, and also give their message put right, with one short sentence in English saying why. Do not correct small matters of style, and never correct missing macrons. "
 	S += "Answer only with JSON, in exactly this form: {\"latin\": your reply in Latin, \"english\": a natural English translation of your reply, "
@@ -194,7 +206,9 @@ object thinker : threads.worker {
 			Form["required"].add "heard"
 		}
 		Config["responseSchema"] = Form
-		Config["temperature"] = 0.8
+		// (Gemini's newer models are meant to be left at 1: lower, they can
+		// go round in circles, saying the same things again)
+		Config["temperature"] = 1.0
 		// (a reply's a few lines: a limit, so a model that runs on can't
 		// take minutes to give one)
 		Config["maxOutputTokens"] = Playground ? 512 : 4096
