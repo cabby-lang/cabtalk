@@ -33,9 +33,19 @@ By Thomas Paul Whalan.
   (`known.tsv`), with how often you've met it, used it and asked about
   it, whoever's answering; the companion's told which you know and which
   to bring back. The conversation's kept too, so it carries on next time.
-- **Your voice.** With whisper.cpp and a model that knows Latin (`small`
-  or bigger), the microphone hears what you say in Latin and puts it in
-  the box to send.
+- **Your voice.** Tap the microphone, say your line in Latin, and tap it
+  again: what you said goes in the box to send (or put right first). It's
+  heard by whisper.cpp, if the computer has it with a model that knows
+  Latin (`small` or bigger), or else by Gemini (as on a phone).
+
+## On a phone
+
+The same app, bigger, for a thumb. To hear the Latin, install **eSpeak
+NG** (from F-Droid, or the Play Store): Android's own voices have no
+Latin, and eSpeak NG's engine says it in restored classical
+pronunciation, as on the computer. Cabtalk uses it by itself once it's
+there (⋯ has a link to it until then). What you say into the microphone
+is heard by Gemini, with your key.
 
 ## Who answers
 
@@ -57,7 +67,7 @@ so what you know stays here and carries over if you swap.
 
 ## Building
 
-Needs Cabby 1.128.0 or newer. To hear its lines: espeak-ng (`espeak-ng`
+Needs Cabby 1.129.0 or newer. To hear its lines: espeak-ng (`espeak-ng`
 on Debian and Arch). To speak to it: whisper.cpp, with a model (Cabby's
 speech library says how).
 
@@ -65,7 +75,7 @@ speech library says how).
 make            # cabtalk
 make test       # its tests
 sudo make install
-make apk        # cabtalk.apk, for Android (no voice there yet)
+make apk        # cabtalk.apk, for Android
 ```
 
 ## Licence

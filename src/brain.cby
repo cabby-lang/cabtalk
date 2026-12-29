@@ -12,6 +12,7 @@
 
 use threads
 use networks
+use bytes
 use json
 use files
 use shell
@@ -212,4 +213,53 @@ object thinker : threads.worker {
 		}
 		return json.read(A)["message"]["content"].str_or ""
 	}
+}
+
+// What's said in a recording (a WAV file), heard by Gemini as Latin: the
+// Latin, with its long marks, or "" (and Problem says why)
+str brain_hear_gemini const str &Key, const str &Model, const str &Path, str &Problem {
+	if Key.length == 0 {
+		Problem = "To hear you, Gemini needs your key (⋯, Gemini's key)"
+		return ""
+	}
+	json Body = json.lookup
+	json Contents = json.list
+	json C = json.lookup
+	C["role"] = "user"
+	json Parts = json.list
+	json Audio = json.lookup
+	json Inline = json.lookup
+	Inline["mimeType"] = "audio/wav"
+	Inline["data"] = files.read_bytes(Path).base64
+	Audio["inlineData"] = Inline
+	Parts.add Audio
+	json Ask = json.lookup
+	Ask["text"] = "This is someone speaking Latin, in restored classical pronunciation (they may run words together where Latin elides). Write exactly what they said, in Latin, as separate words, with macrons on the long vowels. Answer with only the Latin, nothing else."
+	Parts.add Ask
+	C["parts"] = Parts
+	Contents.add C
+	Body["contents"] = Contents
+	str Base = shell.has("CABTALK_GEMINI") ? shell.get("CABTALK_GEMINI") : "https://generativelanguage.googleapis.com"
+	networks.request R = networks.request_to Base + "/v1beta/models/" + Model + ":generateContent"
+	R.set_method "POST"
+	R.set_header "x-goog-api-key", Key
+	R.set_json Body
+	R.set_timeout 60
+	int Status = R.send
+	if !R.worked {
+		Problem = Status == 0 ? "Gemini couldn't be reached" : (Status == 429 ? "Gemini's free allowance is used up for now" : "Gemini said " + Status.text)
+		return ""
+	}
+	str A = R.answer
+	if !json.can_read(A) {
+		Problem = "Gemini's answer couldn't be read"
+		return ""
+	}
+	json Got = json.read A
+	json Out = Got["candidates"][0]["content"]["parts"]
+	if Out.is_missing || !Out.is_list || Out.length == 0 {
+		Problem = "Gemini heard nothing"
+		return ""
+	}
+	return Out[0]["text"].str_or("").trim
 }
