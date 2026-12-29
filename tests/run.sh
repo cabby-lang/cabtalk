@@ -72,6 +72,7 @@ if command -v python3 >/dev/null; then
 	grep -qx "path /v1beta/models/gemini-3.8-flash:generateContent" "$WORK/gemini.log" || fail "Gemini: its address ($(head -3 "$WORK/gemini.log"))"
 	grep -qx "key secret-key-123" "$WORK/gemini.log" || fail "Gemini: the key, in x-goog-api-key"
 	grep -qx "json application/json" "$WORK/gemini.log" || fail "Gemini: asked for JSON"
+	grep -qx "thinking LOW" "$WORK/gemini.log" || fail "Gemini: told to think only a little"
 	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "Gemini: the instructions"
 	grep -q "^turn user: \[Words the learner knows: .*discipulus.*\] *Rōmae habitō$" "$WORK/gemini.log" || fail "Gemini: your line, with the words you know ($(grep turn "$WORK/gemini.log" | tail -2))"
 	said "said: Salvē! Ubi habitās?" || fail "Gemini's answer shown"
