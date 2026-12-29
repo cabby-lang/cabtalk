@@ -1,0 +1,12 @@
+// elision's own test: lines of Latin, shown with their elisions, and as they're said
+use local ../src/elision
+
+int main {
+	list str T = {"multum ille et terrīs iactātus et altō", "Arma virumque canō, Troiae quī prīmus ab ōrīs", "bonum est", "atque hīc", "conticuēre omnēs intentīque ōra tenēbant", "Ō amīce", "Vīta brevis est. Ars longa.", "nūlla aquila", "quae est", "iam erat"}
+	for S in T {
+		println elision.shown(S)
+		println "  said:", elision.spoken(S)
+	}
+	println elision.unmarked("Rōma Ōceanus")
+	return 0
+}

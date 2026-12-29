@@ -1,0 +1,170 @@
+// known.cby -- what you know: each Latin word met in the conversation
+// (by its dictionary form, its lemma), how often you've met it, used it
+// yourself, and asked what it means. Kept in known.tsv (cabtalk's own
+// folder), so the companion can talk mostly in words you know, bring a
+// few new ones in, and bring back those you've had to ask about.
+
+use files
+use directories
+use time
+
+struct word_known {
+	str Lemma          // its dictionary form: "amīcus"
+	str Meaning        // in English: "friend"
+	long Met           // times it came up in what the companion said
+	long Used          // times you used it yourself
+	long Asked         // times you asked what it means
+	long Last          // when it last came up (seconds since 1970)
+}
+
+object knowledge {
+	list word_known Words
+	str Path
+
+	void open const str &Folder {
+		Path = Folder + "/known.tsv"
+		Words.clear
+		if !files.exists(Path) {
+			return
+		}
+		for Line in files.read(Path).split "\n" {
+			list str F = Line.split "\t"
+			if F.length >= 6 {
+				word_known W
+				W.Lemma = F[0].copy
+				W.Meaning = F[1].copy
+				W.Met = F[2].is_number ? F[2].to_long : 0
+				W.Used = F[3].is_number ? F[3].to_long : 0
+				W.Asked = F[4].is_number ? F[4].to_long : 0
+				W.Last = F[5].is_number ? F[5].to_long : 0
+				Words.add W
+			}
+		}
+	}
+
+	void keep {
+		if Path.length == 0 {
+			return
+		}
+		list str Lines
+		for W in Words {
+			Lines.add W.Lemma + "\t" + W.Meaning.replace("\t", " ") + "\t" + W.Met.text + "\t" + W.Used.text + "\t" + W.Asked.text + "\t" + W.Last.text
+		}
+		files.write Path + ".next", Lines.join("\n") + "\n"
+		files.rename Path + ".next", Path else {
+			return
+		}
+	}
+
+	long find const str &Lemma const {
+		str L = Lemma.lower
+		for i in Words.length {
+			if Words[i].Lemma.lower == L {
+				return (long)i
+			}
+		}
+		return -1
+	}
+
+	long now const {
+		return (long)time.now / 1000000000
+	}
+
+	// a word come up: by the companion (Mine false), or by you
+	void met const str &Lemma, const str &Meaning, bool Mine {
+		if Lemma.length == 0 {
+			return
+		}
+		long I = find Lemma
+		if I < 0 {
+			word_known W
+			W.Lemma = Lemma.copy
+			W.Meaning = Meaning.copy
+			Words.add W
+			I = Words.length - 1
+		}
+		if Meaning.length > 0 && Words[I].Meaning.length == 0 {
+			Words[I].Meaning = Meaning.copy
+		}
+		if Mine {
+			Words[I].Used++
+		} else {
+			Words[I].Met++
+		}
+		Words[I].Last = now
+	}
+
+	// you asked what a word means
+	void asked const str &Lemma, const str &Meaning {
+		long I = find Lemma
+		if I < 0 {
+			met Lemma, Meaning, false
+			I = find Lemma
+		}
+		Words[I].Asked++
+		Words[I].Last = now
+	}
+
+	// how well it's known: met and used, less for each time asked
+	long strength const word_known &W const {
+		return W.Met + W.Used * 3 - W.Asked * 2
+	}
+
+	// the words you know well (most first), at most Most
+	list str well_known long Most const {
+		list str Out
+		list bool Taken
+		for W in Words {
+			Taken.add false
+		}
+		while Out.length < Most {
+			long Best = -1
+			for i in Words.length {
+				if !Taken[i] && strength(Words[i]) >= 3 && (Best < 0 || strength(Words[i]) > strength(Words[Best])) {
+					Best = (long)i
+				}
+			}
+			if Best < 0 {
+				break
+			}
+			Taken[Best] = true
+			Out.add Words[Best].Lemma.copy
+		}
+		return Out
+	}
+
+	// those to bring back: asked about, or not met for a while (the
+	// weakest first), at most Most
+	list str to_bring_back long Most const {
+		list str Out
+		long Now = now
+		for W in Words {
+			if Out.length >= Most {
+				break
+			}
+			if W.Asked > 0 && strength(W) < 6 {
+				Out.add W.Lemma.copy
+			}
+		}
+		for W in Words {
+			if Out.length >= Most {
+				break
+			}
+			if !Out.contains(W.Lemma) && Now - W.Last > 3 * 86400 && strength(W) < 10 {
+				Out.add W.Lemma.copy
+			}
+		}
+		return Out
+	}
+
+	// how many you know well
+	long count_known const {
+		long N = 0
+		for W in Words {
+			if strength(W) >= 3 {
+				N++
+			}
+		}
+		return N
+	}
+}

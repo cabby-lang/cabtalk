@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cabtalk
+GenericName=Latin conversation
+Comment=Talk in Latin with a companion that keeps track of what you know
+Exec=cabtalk
+Icon=cabtalk
+Terminal=false
+Categories=Education;Languages;
+StartupWMClass=cabtalk

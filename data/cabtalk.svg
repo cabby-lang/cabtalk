@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#1e1e2e"/>
+  <path d="M26 30h76a10 10 0 0 1 10 10v36a10 10 0 0 1-10 10H56l-18 16v-16H26a10 10 0 0 1-10-10V40a10 10 0 0 1 10-10z" fill="#f9e2af"/>
+  <text x="64" y="70" font-family="DejaVu Serif, serif" font-size="32" font-weight="bold" fill="#1e1e2e" text-anchor="middle">Avē</text>
+  <path d="M44 76q20 9 40 0" fill="none" stroke="#89b4fa" stroke-width="4" stroke-linecap="round"/>
+</svg>
