@@ -314,6 +314,7 @@ object cabtalk : gui.window {
 		Brain.Key = Backend == "gemini" ? gemini_key  : ""
 		Brain.Model = Model.copy
 		Brain.Address = Address.copy
+		Brain.LogPath = folder  + "/gemini.log"
 		Brain.Instructions = brain_instructions Name, Level
 		json Turns = json.list
 		long From = Lines.length > MOST_TURNS ? Lines.length - MOST_TURNS : 0

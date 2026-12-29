@@ -16,6 +16,7 @@ use bytes
 use json
 use files
 use shell
+use time
 
 // the companion's instructions: who it is, how it talks, and the JSON it answers in
 str brain_instructions const str &Name, const str &Level {
@@ -29,6 +30,12 @@ str brain_instructions const str &Name, const str &Level {
 	S += "\"correction\": the learner's last message put right in Latin, or \"\" if it was right or wasn't Latin, \"note\": the short English explanation of the correction, or \"\", "
 	S += "\"words\": [one entry for each word of your reply, in order: {\"form\": the word as written in your reply, \"lemma\": its dictionary form with macrons, \"meaning\": a short English meaning, \"grammar\": its form, briefly, such as \"acc. sg. masc.\" or \"3rd sg. pres. act.\"}], "
 	S += "\"learner_words\": [the dictionary forms, with macrons, of the Latin words the learner used rightly]}"
+	return S
+}
+
+// the form of the companion's answer, for Gemini to keep to
+json brain_schema {
+	json S = json.read "{\"type\":\"OBJECT\",\"properties\":{\"latin\":{\"type\":\"STRING\"},\"english\":{\"type\":\"STRING\"},\"correction\":{\"type\":\"STRING\"},\"note\":{\"type\":\"STRING\"},\"words\":{\"type\":\"ARRAY\",\"items\":{\"type\":\"OBJECT\",\"properties\":{\"form\":{\"type\":\"STRING\"},\"lemma\":{\"type\":\"STRING\"},\"meaning\":{\"type\":\"STRING\"},\"grammar\":{\"type\":\"STRING\"}},\"required\":[\"form\",\"lemma\",\"meaning\",\"grammar\"]}},\"learner_words\":{\"type\":\"ARRAY\",\"items\":{\"type\":\"STRING\"}}},\"required\":[\"latin\",\"english\",\"correction\",\"note\",\"words\",\"learner_words\"]}"
 	return S
 }
 
@@ -141,7 +148,11 @@ object thinker : threads.worker {
 		Body["contents"] = Contents
 		json Config = json.lookup
 		Config["responseMimeType"] = "application/json"
+		Config["responseSchema"] = brain_schema 
 		Config["temperature"] = 0.8
+		// (a reply's a few lines: a limit, so a model that runs on can't
+		// take minutes to give one)
+		Config["maxOutputTokens"] = 4096
 		// (thinking a little, not long: a chat's line wants no deep thought,
 		// and the free tier's thinking is slow)
 		json Thinking = json.lookup
@@ -150,24 +161,54 @@ object thinker : threads.worker {
 		Body["generationConfig"] = Config
 		// ($CABTALK_GEMINI: another address for it, a pretend one's, for the tests)
 		str Base = shell.has("CABTALK_GEMINI") ? shell.get("CABTALK_GEMINI") : "https://generativelanguage.googleapis.com"
-		networks.request R = networks.request_to Base + "/v1beta/models/" + Model + ":generateContent"
-		R.set_method "POST"
-		R.set_header "x-goog-api-key", Key
-		R.set_json Body
-		R.set_timeout 120
-		int Status = R.send
-		// (a model that won't be told how long to think: asked again without)
-		if Status == 400 && R.answer.contains("hinking") {
-			Body["generationConfig"].remove "thinkingConfig"
-			networks.request Again = networks.request_to Base + "/v1beta/models/" + Model + ":generateContent"
-			Again.set_method "POST"
-			Again.set_header "x-goog-api-key", Key
-			Again.set_json Body
-			Again.set_timeout 120
-			int Second = Again.send
-			return answer_of Again, Second
+		str Url = Base + "/v1beta/models/" + Model + ":generateContent"
+		// asked up to three times: Gemini busy (503, 500), asked again a
+		// moment later; a model that won't take how long to think, or the
+		// form, asked again without
+		for Try in 3 {
+			networks.request R = networks.request_to Url
+			R.set_method "POST"
+			R.set_header "x-goog-api-key", Key
+			R.set_json Body
+			R.set_timeout 90
+			long Began = (long)time.now / 1000000
+			int Status = R.send
+			long Took = (long)time.now / 1000000 - Began
+			log_try Status, Took, R
+			str Said = Status == 0 ? "" : R.answer
+			if Status == 400 && Body["generationConfig"].has("thinkingConfig") && Said.contains("hinking") {
+				Body["generationConfig"].remove "thinkingConfig"
+				continue
+			}
+			if Status == 400 && Body["generationConfig"].has("responseSchema") && (Said.contains("chema") || Said.contains("response_schema")) {
+				Body["generationConfig"].remove "responseSchema"
+				continue
+			}
+			if (Status == 503 || Status == 500) && Try < 2 {
+				time.sleep time.seconds(2.0 * (double)(Try + 1))
+				continue
+			}
+			return answer_of R, Status
 		}
-		return answer_of R, Status
+		return ""
+	}
+
+	// (each try written down, for when something's wrong: when, how long,
+	// what came back, the start of it; never the key)
+	str LogPath
+	void log_try int Status, long Took, networks.request &R {
+		if LogPath.length == 0 {
+			return
+		}
+		str Was = files.exists(LogPath) ? files.read(LogPath) : ""
+		if Was.length > 20000 {
+			Was = Was[Was.length - 10000 to]
+		}
+		str Said = Status == 0 ? "(" + R.error + ")" : R.answer
+		if Said.length > 600 {
+			Said = Said[0 to 599] + "…"
+		}
+		files.write LogPath, Was + "status " + Status.text + " after " + Took.text + " ms, " + Model + ": " + Said.replace("\n", " ") + "\n"
 	}
 
 	// Gemini's reply's text, from its answer (Status, what it said): "" if
@@ -181,12 +222,19 @@ object thinker : threads.worker {
 			Problem = "Gemini's free allowance is used up for now: try again in a minute (or tomorrow)"
 			return ""
 		}
-		if Status == 400 || Status == 401 || Status == 403 {
+		if Status == 401 || Status == 403 {
 			Problem = "Gemini didn't take the key (" + Status.text + "): check it in ⋯"
 			return ""
 		}
+		if Status == 503 || Status == 500 {
+			Problem = "Gemini's busy just now (" + Status.text + "): try again in a moment"
+			return ""
+		}
 		if !R.worked {
-			Problem = "Gemini said " + Status.text
+			// (what it said was wrong, if it said)
+			str A = R.answer
+			str Why = json.can_read(A) ? json.read(A)["error"]["message"].str_or("") : ""
+			Problem = "Gemini said " + Status.text + (Why.length > 0 ? ": " + Why : "")
 			return ""
 		}
 		str A = R.answer
@@ -268,6 +316,12 @@ str brain_hear_gemini const str &Key, const str &Model, const str &Path, str &Pr
 	C["parts"] = Parts
 	Contents.add C
 	Body["contents"] = Contents
+	json Config = json.lookup
+	Config["maxOutputTokens"] = 512
+	json Thinking = json.lookup
+	Thinking["thinkingLevel"] = "LOW"
+	Config["thinkingConfig"] = Thinking
+	Body["generationConfig"] = Config
 	str Base = shell.has("CABTALK_GEMINI") ? shell.get("CABTALK_GEMINI") : "https://generativelanguage.googleapis.com"
 	networks.request R = networks.request_to Base + "/v1beta/models/" + Model + ":generateContent"
 	R.set_method "POST"
@@ -276,7 +330,7 @@ str brain_hear_gemini const str &Key, const str &Model, const str &Path, str &Pr
 	R.set_timeout 120
 	int Status = R.send
 	if !R.worked {
-		Problem = Status == 0 ? "Gemini couldn't be reached" : (Status == 429 ? "Gemini's free allowance is used up for now" : "Gemini said " + Status.text)
+		Problem = Status == 0 ? "Gemini couldn't be reached" : (Status == 429 ? "Gemini's free allowance is used up for now" : (Status == 503 ? "Gemini's busy just now: try again in a moment" : "Gemini said " + Status.text))
 		return ""
 	}
 	str A = R.answer
