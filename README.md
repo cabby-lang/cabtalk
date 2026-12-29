@@ -17,9 +17,11 @@ By Thomas Paul Whalan.
   vowels long).
 - **Elision, as it's spoken.** A word ending in a vowel, a diphthong or a
   vowel and *m*, before a word beginning with a vowel or *h*, runs on into
-  it: *multum ille et terrīs* is said *mult'ill'et terrīs*. What's elided
-  is shown faint, with a tie (‿) to the next word, and the voice says it
-  run on, so you get used to seeing it and hearing it. Before *est* and
+  it: *multum ille et terrīs* is said *mult'ill'et terrīs*. The
+  companion's Latin is written as it is in classical texts, and the voice
+  says it run on, so you get used to hearing it. In the Classroom, a line
+  with elisions has them shown under it, smaller, as it's said: what's
+  elided faint, with a tie (‿) to the next word. Before *est* and
   *es* it's their *e* that goes (*bonum est*, *bonumst*). Not after an
   interjection (*ō*, *heu*), nor across a full stop or question.
 - **Your Latin, put right.** Write (or say) a line in Latin; if it needed
@@ -56,9 +58,10 @@ is heard by Gemini, with your key.
 The switch at the top: **Classroom** is the Latin with all its help (its
 English, each word's meaning and form, your Latin put right, what you
 know kept); **Playground** is just the Latin, quicker to come: Gemini has
-far less to write, it thinks only briefly (⋯ **Playground's model** to choose
-another),
-with no help, for when you want to talk and keep going. Either way it's said aloud with its elisions.
+far less to write, it thinks only briefly (⋯ **Playground's model** to
+choose another), with no help, for when you want to talk and keep going.
+Either way the Latin is written as it is and said aloud with its
+elisions; only the Classroom shows them under it.
 
 ## Who answers
 
