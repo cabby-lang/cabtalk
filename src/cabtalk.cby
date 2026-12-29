@@ -554,6 +554,10 @@ object cabtalk : gui.window {
 	}
 
 	void add_zone double X, double Y, double W, double H, const str &What, int N, int M {
+		// (lit with the mouse over it: it does something when clicked)
+		if What != "away" && What != "box" && What != "card" && What != "settings away" && What != "settings card" {
+			C.clickable X, Y, W, H
+		}
 		Zones.add zone{.X = X, .Y = Y, .W = W, .H = H, .What = What.copy, .N = N, .M = M}
 	}
 
