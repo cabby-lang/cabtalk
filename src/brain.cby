@@ -141,6 +141,11 @@ object thinker : threads.worker {
 		json Config = json.lookup
 		Config["responseMimeType"] = "application/json"
 		Config["temperature"] = 0.8
+		// (thinking a little, not long: a chat's line wants no deep thought,
+		// and the free tier's thinking is slow)
+		json Thinking = json.lookup
+		Thinking["thinkingLevel"] = "LOW"
+		Config["thinkingConfig"] = Thinking
 		Body["generationConfig"] = Config
 		// ($CABTALK_GEMINI: another address for it, a pretend one's, for the tests)
 		str Base = shell.has("CABTALK_GEMINI") ? shell.get("CABTALK_GEMINI") : "https://generativelanguage.googleapis.com"
@@ -148,10 +153,27 @@ object thinker : threads.worker {
 		R.set_method "POST"
 		R.set_header "x-goog-api-key", Key
 		R.set_json Body
-		R.set_timeout 60
+		R.set_timeout 120
 		int Status = R.send
+		// (a model that won't be told how long to think: asked again without)
+		if Status == 400 && R.answer.contains("hinking") {
+			Body["generationConfig"].remove "thinkingConfig"
+			networks.request Again = networks.request_to Base + "/v1beta/models/" + Model + ":generateContent"
+			Again.set_method "POST"
+			Again.set_header "x-goog-api-key", Key
+			Again.set_json Body
+			Again.set_timeout 120
+			int Second = Again.send
+			return answer_of Again, Second
+		}
+		return answer_of R, Status
+	}
+
+	// Gemini's reply's text, from its answer (Status, what it said): "" if
+	// there's none, and Problem says why
+	str answer_of networks.request &R, int Status {
 		if Status == 0 {
-			Problem = "Gemini couldn't be reached: " + R.error
+			Problem = "Gemini couldn't be reached: " + R.error + ". Check the computer can reach generativelanguage.googleapis.com"
 			return ""
 		}
 		if Status == 429 {
@@ -177,7 +199,14 @@ object thinker : threads.worker {
 			Problem = "Gemini gave no reply"
 			return ""
 		}
-		return Parts[0]["text"].str_or ""
+		// (the reply's text: its last part that isn't a thought)
+		str Out = ""
+		for P in Parts {
+			if P["text"].is_str && !P["thought"].bool_or(false) {
+				Out = P["text"].str
+			}
+		}
+		return Out
 	}
 
 	str ask_ollama {
