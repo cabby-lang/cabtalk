@@ -273,7 +273,7 @@ str brain_hear_gemini const str &Key, const str &Model, const str &Path, str &Pr
 	R.set_method "POST"
 	R.set_header "x-goog-api-key", Key
 	R.set_json Body
-	R.set_timeout 60
+	R.set_timeout 120
 	int Status = R.send
 	if !R.worked {
 		Problem = Status == 0 ? "Gemini couldn't be reached" : (Status == 429 ? "Gemini's free allowance is used up for now" : "Gemini said " + Status.text)
