@@ -19,6 +19,17 @@ use shell
 use time
 
 // the companion's instructions: who it is, how it talks, and the JSON it answers in
+// (the playground's: just the Latin, quick, with no help; its answer only
+// {"latin": ...})
+str brain_playground const str &Name, const str &Level {
+	str S = "You are " + Name + ", a warm, curious companion who chats with the learner only in Latin: an everyday conversation, as between friends, in classical Latin. "
+	S += "Write Latin with macrons on every long vowel (ā ē ī ō ū ȳ), because it is spoken aloud in restored classical pronunciation. Use v for consonantal u and i for consonantal i. "
+	S += "The learner is " + Level + ". Use mostly words the learner knows (listed with each message). Keep each reply short, one to three sentences, and usually end with a question. "
+	S += "Don't correct the learner or explain anything: just talk, naturally, answering what they meant. "
+	S += "Answer only with JSON: {\"latin\": your reply in Latin}"
+	return S
+}
+
 str brain_instructions const str &Name, const str &Level {
 	str S = "You are " + Name + ", a warm, curious companion who chats with the learner only in Latin: an everyday conversation, as between friends, in classical Latin. "
 	S += "Write Latin with macrons on every long vowel (ā ē ī ō ū ȳ), because it is spoken aloud in restored classical pronunciation. Use v for consonantal u and i for consonantal i. "
@@ -36,6 +47,12 @@ str brain_instructions const str &Name, const str &Level {
 // the form of the companion's answer, for Gemini to keep to
 json brain_schema {
 	json S = json.read "{\"type\":\"OBJECT\",\"properties\":{\"latin\":{\"type\":\"STRING\"},\"english\":{\"type\":\"STRING\"},\"correction\":{\"type\":\"STRING\"},\"note\":{\"type\":\"STRING\"},\"words\":{\"type\":\"ARRAY\",\"items\":{\"type\":\"OBJECT\",\"properties\":{\"form\":{\"type\":\"STRING\"},\"lemma\":{\"type\":\"STRING\"},\"meaning\":{\"type\":\"STRING\"},\"grammar\":{\"type\":\"STRING\"}},\"required\":[\"form\",\"lemma\",\"meaning\",\"grammar\"]}},\"learner_words\":{\"type\":\"ARRAY\",\"items\":{\"type\":\"STRING\"}}},\"required\":[\"latin\",\"english\",\"correction\",\"note\",\"words\",\"learner_words\"]}"
+	return S
+}
+
+// (the playground's form: just the Latin)
+json brain_playground_schema {
+	json S = json.read "{\"type\":\"OBJECT\",\"properties\":{\"latin\":{\"type\":\"STRING\"}},\"required\":[\"latin\"]}"
 	return S
 }
 
@@ -66,6 +83,7 @@ object thinker : threads.worker {
 	bool Ok
 	str Problem                  // what went wrong, in words to show
 	str Answer                   // the reply's JSON (as text: moved between threads)
+	bool Playground              // (just the Latin: its shorter form)
 
 	void work {
 		Ok = false
@@ -148,11 +166,11 @@ object thinker : threads.worker {
 		Body["contents"] = Contents
 		json Config = json.lookup
 		Config["responseMimeType"] = "application/json"
-		Config["responseSchema"] = brain_schema 
+		Config["responseSchema"] = Playground ? brain_playground_schema  : brain_schema 
 		Config["temperature"] = 0.8
 		// (a reply's a few lines: a limit, so a model that runs on can't
 		// take minutes to give one)
-		Config["maxOutputTokens"] = 4096
+		Config["maxOutputTokens"] = Playground ? 512 : 4096
 		// (thinking a little, not long: a chat's line wants no deep thought,
 		// and the free tier's thinking is slow)
 		json Thinking = json.lookup

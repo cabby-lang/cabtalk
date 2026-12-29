@@ -80,6 +80,13 @@ if command -v python3 >/dev/null; then
 	grep -q "^turn user: \[Words the learner knows: .*discipulus.*\] *Rōmae habitō$" "$WORK/gemini.log" || fail "Gemini: your line, with the words you know ($(grep turn "$WORK/gemini.log" | tail -2))"
 	said "said: Salvē! Ubi habitās?" || fail "Gemini's answer shown"
 	ok "a pretend Gemini: its address, the key, the instructions, the words known; its answer"
+	# the playground: just the Latin (a short form, a short limit)
+	: >"$WORK/gemini.log"
+	CABTALK_GEMINI="http://127.0.0.1:$PORT" run "press 1 390 41; wait 100; press 1 200 790; text Salvē; key enter; wait 1500"
+	said "mode playground" || fail "the playground, chosen ($(grep tap "$WORK/out"))"
+	grep -qx "most 512" "$WORK/gemini.log" || fail "the playground: a short limit ($(grep most "$WORK/gemini.log"))"
+	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "the playground: its instructions"
+	ok "the playground: just the Latin, asked for quickly"
 	kill $GEMINI
 else
 	echo "skip a pretend Gemini (no python3)"
