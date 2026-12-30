@@ -122,6 +122,7 @@ object cabtalk : gui.window {
 	str Theme = "dark"
 	bool Phone
 	bool Tells
+	bool TellsZones                 // (and where each word is: $CABTALK_TELL_ZONES)
 
 	list line_said Lines
 	double Scroll              // how far up from the newest
@@ -169,6 +170,7 @@ object cabtalk : gui.window {
 		set_margin 0
 		Phone = gui.one_window
 		Tells = shell.has "CABTALK_TELL"
+		TellsZones = Tells && shell.has "CABTALK_TELL_ZONES"
 		read_settings
 		P = palette_for Theme
 		C = add_canvas 0, 0
@@ -559,6 +561,10 @@ object cabtalk : gui.window {
 			C.clickable X, Y, W, H
 		}
 		Zones.add zone{.X = X, .Y = Y, .W = W, .H = H, .What = What.copy, .N = N, .M = M}
+		// (for the tests: where a word is, as this computer's font lays it out)
+		if TellsZones && What == "word" {
+			tell "zone word " + N.text + " " + M.text + " at " + ((int)(X + W / 2.0)).text + " " + ((int)(Y + H / 2.0)).text
+		}
 	}
 
 	int zone_at double X, double Y const {

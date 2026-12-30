@@ -27,7 +27,11 @@ shot() { [ -n "$SHOTS" ] && echo "shot $SHOTS/$1.png;" || true; }
 said() { grep -qx -- "$1" "$WORK/out"; }
 export CABTALK_TELL=1 LANG=C.UTF-8 SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
 export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share"
-mkdir -p "$HOME"
+# (not your desktop's keyring, with your own key in it: no session bus)
+unset DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR="$WORK/run"
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
 run() { CABBY_GUI_SCRIPT="wait 300; $1 close" timeout 60 "$EXE" >"$WORK/out" 2>&1 || fail "the window: $1"; }
 
 # elision, and what you know
@@ -49,7 +53,10 @@ grep -q '"correction":"Citharā lūdō et discipulōs doceō."' "$HOME/.local/sh
 grep -q "^discipulus	" "$HOME/.local/share/cabtalk/known.tsv" || fail "the words you used, known ($(cat "$HOME/.local/share/cabtalk/known.tsv"))"
 ok "a pretend companion: it begins, a line sent and put right, the words you used kept"
 
-run "$(shot again) press 1 100 316; wait 50; $(shot word)"
+# (where amīce is, as this computer's font lays it out: the first line's second word)
+CABTALK_TELL_ZONES=1 run "wait 50;"
+AT=$(grep -m1 "^zone word 0 1 at " "$WORK/out" | sed 's/^zone word 0 1 at //')
+run "$(shot again) press 1 ${AT:-100 316}; wait 50; $(shot word)"
 said "lines 3, known 2, answering pretend" || fail "the conversation kept for next time ($(head -1 "$WORK/out"))"
 said "word amīce: amīcus, friend" || fail "a word tapped: its card ($(grep -E "tap|word" "$WORK/out"))"
 ok "kept for next time; a word tapped, its meaning"
