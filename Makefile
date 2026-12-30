@@ -45,4 +45,8 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/cabtalk $(DESTDIR)$(PREFIX)/share/applications/cabtalk.desktop \
 		$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/cabtalk.svg
 
-.PHONY: all apk check test install uninstall
+.PHONY: all apk check test install uninstall clean
+
+clean:
+	rm -f cabtalk cabtalk.apk
+	rm -rf shots
