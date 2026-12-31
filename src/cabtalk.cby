@@ -929,6 +929,10 @@ object cabtalk : gui.window {
 		C.set_color Typing ? P.Accent.copy : P.Edge.copy
 		C.set_line_width 1.5
 		C.round_rectangle X + 0.75, Y + 0.75, Bw - 1.5, BAR_H - 9.5, 20.0
+		if Typing && Editing.length == 0 {
+			// (on a phone, only a touch on it brings the keyboard back)
+			C.set_typing_at X, Y, Bw, BAR_H - 8.0
+		}
 		C.set_font font("Sans", 17.0)
 		if Writing.Text.length == 0 {
 			C.set_color P.Sub
@@ -1107,6 +1111,7 @@ object cabtalk : gui.window {
 			if Here {
 				C.set_color P.Field
 				C.fill_round_rectangle Vx, Ry + 6.0, Vw, Rh - 12.0, 10.0
+				C.set_typing_at Vx, Ry + 6.0, Vw, Rh - 12.0
 				C.set_color P.Text
 				Field.draw C, Vx + 8.0, Ry + 8.0, Vw - 16.0, Rh - 16.0, true
 			} else {
