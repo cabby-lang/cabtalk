@@ -54,7 +54,7 @@ grep -q "^discipulus	" "$HOME/.local/share/cabtalk/known.tsv" || fail "the words
 ok "a pretend companion: it begins, a line sent and put right, the words you used kept"
 
 # (where amīce is, as this computer's font lays it out: the first line's second word)
-CABTALK_TELL_ZONES=1 run "wait 50;"
+(CABTALK_TELL_ZONES=1 run "wait 50;") || exit 1
 AT=$(grep -m1 "^zone word 0 1 at " "$WORK/out" | sed 's/^zone word 0 1 at //')
 run "$(shot again) press 1 ${AT:-100 316}; wait 50; $(shot word)"
 said "lines 3, known 2, answering pretend" || fail "the conversation kept for next time ($(head -1 "$WORK/out"))"
@@ -75,7 +75,7 @@ if command -v python3 >/dev/null; then
 	sleep 1
 	rm -rf "$HOME/.local/share/cabtalk/talk.json"
 	printf 'secret-key-123' >"$HOME/.local/share/cabtalk/gemini-key"
-	CABTALK_GEMINI="http://127.0.0.1:$PORT" run "wait 1500; press 1 200 790; text Rōmae habitō; key enter; wait 1500; $(shot gemini)"
+	(CABTALK_GEMINI="http://127.0.0.1:$PORT" run "wait 1500; press 1 200 790; text Rōmae habitō; key enter; wait 1500; $(shot gemini)") || exit 1
 	grep -qx "path /v1beta/models/gemini-3.8-flash:generateContent" "$WORK/gemini.log" || fail "Gemini: its address ($(head -3 "$WORK/gemini.log"))"
 	grep -qx "key secret-key-123" "$WORK/gemini.log" || fail "Gemini: the key, in x-goog-api-key"
 	grep -qx "json application/json" "$WORK/gemini.log" || fail "Gemini: asked for JSON"
@@ -90,7 +90,7 @@ if command -v python3 >/dev/null; then
 	ok "a pretend Gemini: its address, the key, the instructions, the words known; its answer"
 	# the playground: just the Latin (a short form, a short limit)
 	: >"$WORK/gemini.log"
-	CABTALK_GEMINI="http://127.0.0.1:$PORT" run "press 1 390 41; wait 100; press 1 200 790; text Salvē; key enter; wait 1500"
+	(CABTALK_GEMINI="http://127.0.0.1:$PORT" run "press 1 390 41; wait 100; press 1 200 790; text Salvē; key enter; wait 1500") || exit 1
 	said "mode playground" || fail "the playground, chosen ($(grep tap "$WORK/out"))"
 	grep -qx "most 512" "$WORK/gemini.log" || fail "the playground: a short limit ($(grep most "$WORK/gemini.log"))"
 	grep -q "^instructions You are Lūcia" "$WORK/gemini.log" || fail "the playground: its instructions"
